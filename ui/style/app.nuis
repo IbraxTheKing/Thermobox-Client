@@ -30,7 +30,9 @@ $radius: 8;
 // Racine défilante d'une page, puis sa colonne de lecture.
 ScrollArea.page {}
 VBox.page-body { margin: 16 24 32 24; spacing: 16; }
-VBox.page-body.narrow { align: center start; }
+// Colonne de lecture : `max-width` sur la vue, centrée par l'étirement
+// (un alignement « center » la décalait sous WinUI).
+VBox.page-body.narrow {}
 HBox.page-head { spacing: 12; }
 VBox.page-titles { spacing: 2; h-expand: true; }
 Label.eyebrow { text-style: caption; tone: accent; }
