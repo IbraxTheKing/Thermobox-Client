@@ -1,0 +1,88 @@
+name: Check
+
+# On every push and pull request on main and dev: the client builds on the three systems
+# (WinUI 3, AppKit, GTK 4), its tests pass (Linux), and the version scripts give the expected
+# numbers. The installable files of a commit: Actions › Desktop apps › Run workflow.
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  client:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-24.04
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # NativeUI is a private repository: Cargo reads it with the NATIVEUI_TOKEN secret (a
+      # fine-grained token with Contents: Read-only on IbraxTheKing/nativeui).
+      - name: Access to NativeUI
+        env:
+          TOKEN: ${{ secrets.NATIVEUI_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Secret NATIVEUI_TOKEN missing: Cargo cannot read the private repository IbraxTheKing/nativeui."
+            exit 1
+          fi
+          git config --global url."https://x-access-token:${TOKEN}@github.com/IbraxTheKing/nativeui".insteadOf "https://github.com/IbraxTheKing/nativeui"
+          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ci-${{ matrix.name }}
+
+      - name: Libraries of Linux (GTK 4, libadwaita)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev librsvg2-common
+
+      - name: Build
+        run: cargo build --locked
+
+      - name: Tests
+        if: runner.os == 'Linux'
+        run: cargo test --locked
+
+  versions:
+    name: Version scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: next-version.sh
+        run: |
+          set -e
+          dir=$(mktemp -d)
+          cp scripts/next-version.sh "$dir/"
+          cd "$dir"
+          git init -q && git -c user.name=ci -c user.email=ci@localhost commit -q --allow-empty -m init
+          check() { got=$(NOW=$1 bash next-version.sh); [ "$got" = "$2" ] || { echo "NOW=$1: $got, expected $2"; exit 1; }; echo "NOW=$1 -> $got"; }
+          check 2612 26.12.0
+          git tag 26.12.1-beta.1; check 2612 26.12.1
+          git tag 26.12.0; check 2612 26.12.1; check 2701 27.01.0
+          git tag 26.12.4; check 2612 26.12.5

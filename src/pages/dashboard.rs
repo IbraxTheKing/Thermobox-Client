@@ -84,13 +84,16 @@ struct Filters {
 }
 
 pub struct Dashboard {
-    root: ui::PageRoot,
+    root: ScrollArea,
+    _view: View,
     title: Label,
     under: Label,
     greeting: Label,
     sentence: RichText,
     sizes: Vec<PushButton>,
     update: ui::Banner,
+    /// Nouvelle version du client, installable depuis l'application.
+    client: ui::Banner,
     lights: HBoxLayout,
     light_buttons: RefCell<Vec<(RoomState, PushButton)>>,
     toolbar: HBoxLayout,
@@ -116,81 +119,54 @@ pub struct Dashboard {
 
 impl Dashboard {
     pub fn new() -> Rc<Self> {
-        let root = ui::page_root(-1);
-        let b = &root.body;
-
-        // En-tête : titre, phrase, taille des cartes, actualiser
-        let head = HBoxLayout::with_spacing(12);
-        let titles = VBoxLayout::with_spacing(4);
-        let title = Label::styled(&tr("Aperçu"), TextStyle::LargeTitle);
-        let greeting = Label::styled("", TextStyle::Strong);
-        greeting.set_tone(Tone::Accent);
-        let under = ui::dim("");
-        let sentence = RichText::new();
-        sentence.set_text_style(TextStyle::Lead);
-        sentence.set_max_width(440);
+        let view = crate::views::view(nativeui::include_ui!("ui/views/dashboard.nuiv"));
+        let root: ScrollArea = view.get("root");
+        let title: Label = view.get("title");
+        let greeting: Label = view.get("greeting");
+        let under: Label = view.get("under");
+        let sentence: RichText = view.get("sentence");
+        sentence.set_selectable(false);
         sentence.set_halign(Align::Start);
-        titles.add_widget(&title);
-        titles.add_widget(&greeting);
-        titles.add_widget(&under);
-        titles.add_widget(&sentence);
-        titles.set_hexpand(true);
-        head.add_widget(&titles);
-        let size_box = HBoxLayout::with_spacing(2);
+        let size_box: HBoxLayout = view.get("sizes");
         let mut sizes = Vec::new();
         for (_, icon, tip) in SIZES {
             let b = ui::icon_button(icon, &tr(tip));
-            b.set_style(ButtonStyle::Flat);
             size_box.add_widget(&b);
             sizes.push(b);
         }
-        size_box.set_valign(Align::End);
-        head.add_widget(&size_box);
-        let refresh = ui::icon_button(StandardIcon::Refresh, &tr("Actualiser"));
-        refresh.set_style(ButtonStyle::Standard);
-        refresh.set_valign(Align::End);
-        head.add_widget(&refresh);
-        b.add_widget(&head);
-
+        let refresh: PushButton = view.get("refresh");
         let update = ui::Banner::new(StandardIcon::Download, &tr("Nouvelle version de ThermoBox disponible"), "", Tone::Accent);
         update.set_action(&tr("Voir"));
         update.set_visible(false);
-        b.add_widget(&update.root);
-
-        let lights = HBoxLayout::with_spacing(8);
-        lights.set_homogeneous(true);
-        b.add_widget(&lights);
-
-        let toolbar = HBoxLayout::with_spacing(8);
-        let search = LineEdit::search();
-        search.set_hexpand(true);
-        toolbar.add_widget(&search);
-        let building = ComboBox::new(&[]);
-        building.set_fixed_width(220);
-        toolbar.add_widget(&building);
-        b.add_widget(&toolbar);
-
+        view.fill("update", &update.root);
+        let client = ui::Banner::new(StandardIcon::CloudDownload, "", "", Tone::Accent);
+        client.set_action(&tr("Installer et redémarrer"));
+        client.set_dismiss(&tr("Plus tard"));
+        client.set_visible(false);
+        view.fill("client-update", &client.root);
+        let lights: HBoxLayout = view.get("lights");
+        let toolbar: HBoxLayout = view.get("toolbar");
+        let search: LineEdit = view.get("search");
+        let building: ComboBox = view.get("building");
         let scale = Scale::new();
-        b.add_widget(&scale.root);
-
+        view.fill("scale", &scale.root);
         let devices = ui::Banner::new(StandardIcon::Warning, "", &tr("Leurs mesures ne comptent dans aucune salle tant qu'ils ne sont pas rattachés."), Tone::Warning);
         devices.set_visible(false);
-        b.add_widget(&devices.root);
-
-        let content = VBoxLayout::with_spacing(14);
-        b.add_widget(&content);
-        b.add_stretch();
+        view.fill("devices", &devices.root);
+        let content: VBoxLayout = view.get("content");
 
         SEARCH.with(|s| *s.borrow_mut() = Some(search.clone()));
 
         let me = Rc::new(Self {
             root,
+            _view: view,
             title,
             under,
             greeting,
             sentence,
             sizes,
             update,
+            client,
             lights,
             light_buttons: RefCell::new(Vec::new()),
             toolbar,
@@ -228,7 +204,7 @@ impl Dashboard {
             });
         }
         let m = me.clone();
-        me.root.scroll.scrolled().connect(move |p| {
+        me.root.scrolled().connect(move |p| {
             m.scroll_pos.set(*p);
             m.fill_if_needed();
         });
@@ -248,6 +224,10 @@ impl Dashboard {
             }
         });
         me.update.action.clicked().connect(|_| crate::pages::server::open_tab("updates"));
+        me.client.action.clicked().connect(|_| crate::update::install());
+        me.client.dismiss.clicked().connect(|_| crate::update::dismiss());
+        let c = me.client.clone();
+        crate::update::on_change(move || client_banner(&c));
         me.devices.action.clicked().connect(|_| app().goto_top("rooms"));
         let m = me.clone();
         me.scale.changed.connect(move |_| {
@@ -290,7 +270,7 @@ impl Dashboard {
     }
 
     pub fn register(me: &Rc<Self>) {
-        app().register("overview", &tr("Aperçu"), &me.root.scroll, me.clone());
+        app().register("overview", &tr("Aperçu"), &me.root, me.clone());
     }
 
     fn panel(&self) -> bool {
@@ -382,6 +362,7 @@ impl Dashboard {
             b.set_foreground(if on { Some(theme::accent_shown()) } else { None });
         }
         self.update.paint();
+        self.client.paint();
         self.devices.paint();
 
         // Voyants (Panneau)
@@ -681,27 +662,28 @@ impl Dashboard {
     /// En-tête « titre  nombre ⌄ » et corps repliable (client Tauri). La
     /// section reste cachée jusqu'à sa première carte.
     fn section_box(&self, key: &str, title: &str, icon: Option<StandardIcon>, meta: &str, position: usize, count: usize) -> VBoxLayout {
-        let root = VBoxLayout::with_spacing(10);
+        let root = VBoxLayout::new();
+        root.set_class("section", true);
         root.set_visible(false);
-        let head = HBoxLayout::with_spacing(10);
+        let head = HBoxLayout::new();
+        head.set_class("section-head", true);
         if let Some(i) = icon {
             let ic = Icon::sized(i, 18);
             ic.set_foreground(Some(if theme::dark() { Color::hex("#e0a93a") } else { Color::hex("#b57a14") }));
             ic.set_valign(Align::Center);
             head.add_widget(&ic);
         }
-        let t = Label::styled(title, TextStyle::Title);
-        head.add_widget(&t);
+        head.add_widget(&ui::text(title, "section-name"));
         let m = ui::dim(meta);
         m.set_valign(Align::Center);
         head.add_widget(&m);
         head.add_stretch();
         let folded = app().prefs.borrow().folded.iter().any(|k| k == key);
         let chevron = ui::icon_button(if folded { StandardIcon::ChevronRight } else { StandardIcon::ChevronDown }, &if folded { tr("Déplier") } else { tr("Replier") });
-        chevron.set_style(ButtonStyle::Flat);
         head.add_widget(&chevron);
         root.add_widget(&head);
-        let body = VBoxLayout::with_spacing(10);
+        let body = VBoxLayout::new();
+        body.set_class("section-body", true);
         body.set_visible(!folded);
         root.add_widget(&body);
         self.content.add_widget(&root);
@@ -876,6 +858,11 @@ impl Dashboard {
     }
 
     fn update_notice(&self) {
+        client_banner(&self.client);
+        self.server_update_notice();
+    }
+
+    fn server_update_notice(&self) {
         let Some(s) = app().session() else { return };
         if !s.admin() {
             self.update.set_visible(false);
@@ -903,7 +890,8 @@ impl Dashboard {
 impl Page for Dashboard {
     fn show(&self, _arg: Option<i64>) {
         self.shown.set(true);
-        self.animate_next.set(true);
+        // La transition de page suffit : pas d'entrée carte par carte en plus.
+        self.animate_next.set(false);
         self.layout_key.borrow_mut().clear();
         self.render();
         self.update_notice();
@@ -1105,11 +1093,6 @@ fn card_width(panel: bool) -> i32 {
     ((if panel { 150.0 } else { 250.0 }) * z) as i32
 }
 
-fn photo_height(panel: bool) -> i32 {
-    let z = app().prefs.borrow().card_size;
-    ((if panel { 56.0 } else { 96.0 }) * z) as i32
-}
-
 fn card_height(panel: bool) -> i32 {
     let z = app().prefs.borrow().card_size;
     ((if panel { 116.0 } else { 180.0 }) * z) as i32
@@ -1139,11 +1122,25 @@ impl RoomCard {
     fn new(r: RoomSummary, trend: Option<Option<Vec<Pt>>>, panel: bool) -> Self {
         let root = Overlay::new();
         let w = card_width(panel);
-        // Une photo s'ajoute au-dessus du contenu de la carte (bandeau).
-        let ph = if r.room.image.is_some() { photo_height(panel) } else { 0 };
-        let h = card_height(panel) + ph;
+        let h = card_height(panel);
         root.set_minimum_size(w, h);
+        // Photo de la salle derrière toute la carte, sous la couleur (client
+        // Tauri : `object-fit: cover`, voile de la couleur de la pièce ; en
+        // noir et blanc sur les cases du panneau).
+        let photo = r.room.image.map(|v| {
+            let img = ImageView::new();
+            img.set_cover(true);
+            img.set_minimum_size(w, h);
+            img.set_hexpand(true);
+            img.set_vexpand(true);
+            img.set_corner_radius(8);
+            root.add_widget(&img);
+            let iv = img.clone();
+            ui::room_photo_styled(r.room.id, v, (w * 2) as u32, (h * 2) as u32, panel, move |p| iv.set_rgba(p.0, p.1, p.2.clone()));
+            img
+        });
         let canvas = Canvas::new();
+        canvas.set_cursor(CursorShape::Pointer);
         canvas.set_minimum_size(w, h);
         canvas.set_hexpand(true);
         canvas.set_vexpand(true);
@@ -1155,7 +1152,7 @@ impl RoomCard {
             hover: false,
             pressed: None,
             long_fired: false,
-            photo: false,
+            photo: photo.is_some(),
             generation: 0,
         }));
         let d = data.clone();
@@ -1163,18 +1160,6 @@ impl RoomCard {
         let name = r.room.name();
         canvas.set_tool_tip(&tr1("Ouvrir {0}", &name));
 
-        // Photo de la salle, en bandeau sur le haut de la carte
-        if let Some(v) = r.room.image {
-            let img = ImageView::new();
-            img.set_minimum_size(w, ph);
-            img.set_valign(Align::Start);
-            img.set_halign(Align::Fill);
-            img.set_corner_radius(12);
-            root.add_widget(&img);
-            data.borrow_mut().photo = true;
-            let iv = img.clone();
-            ui::room_photo(r.room.id, v, (w * 2) as u32, (ph * 2) as u32, move |p| iv.set_rgba(p.0, p.1, p.2.clone()));
-        }
 
         // Clic, appui long (aperçu rapide), survol
         let (d, cv) = (data.clone(), canvas.clone());
@@ -1196,7 +1181,7 @@ impl RoomCard {
                     }
                     cv.update();
                 }
-                PointerPhase::Down => {
+                PointerPhase::Down if e.button == MouseButton::Primary || e.button == MouseButton::None => {
                     s.pressed = Some(((e.x as f64), (e.y as f64)));
                     s.long_fired = false;
                     s.generation += 1;
@@ -1224,11 +1209,12 @@ impl RoomCard {
                         }
                     }
                 }
+                PointerPhase::Down => {}
                 PointerPhase::Up => {
                     let pressed = s.pressed.take();
                     let fired = s.long_fired;
                     let panel = s.panel;
-                    let top = if s.photo { photo_height(panel) as f64 } else { 0.0 };
+                    let top = 0.0;
                     drop(s);
                     press_anim(&cv, false);
                     if pressed.is_some() && !fired {
@@ -1332,7 +1318,7 @@ fn draw_card(s: &CardData, w: f64, h: f64) -> Drawing {
     let mut d = Drawing::new();
     let rect = Rect::new(0.5, 0.5, w - 1.0, h - 1.0);
     let radius = 12.0;
-    let photo_h = if s.photo { photo_height(s.panel) as f64 } else { 0.0 };
+    let photo_h = 0.0;
     let name = r.room.name();
     let temp = format::t(r.room.temperature);
     if s.panel {
@@ -1341,7 +1327,11 @@ fn draw_card(s: &CardData, w: f64, h: f64) -> Drawing {
         if s.hover {
             bg = bg.mix(if dark { Color::hex("#ffffff") } else { Color::hex("#000000") }, 0.05);
         }
-        d.fill(Path::rounded_rect(rect, radius), bg);
+        if s.photo {
+            d.fill(Path::rounded_rect(rect, radius), bg.with_alpha(204));
+        } else {
+            d.fill(Path::rounded_rect(rect, radius), bg);
+        }
         let pad = 10.0 * z;
         let top = photo_h + pad;
         d.text_weighted(pad, top, name.as_str(), 13.0 * z, FontWeight::Semibold, c.text, TextAlign::Start, TextBaseline::Top);
@@ -1375,7 +1365,17 @@ fn draw_card(s: &CardData, w: f64, h: f64) -> Drawing {
         let strong = tint_strong(col, dark);
         let ink = if dark { Color::hex("#eef2f0") } else { Color::hex("#1b1b1b") };
         let radius = 8.0;
-        d.fill(Path::rounded_rect(rect, radius), bg);
+        if s.photo {
+            // Voile : 38 % en haut, 80 % au milieu, 94 % en bas.
+            let paint = Paint::Linear {
+                from: nativeui::Point::new(0.0, 0.0),
+                to: nativeui::Point::new(0.0, h),
+                stops: vec![(0.0, bg.with_alpha(97)), (0.5, bg.with_alpha(204)), (1.0, bg.with_alpha(240))],
+            };
+            d.fill_paint(Path::rounded_rect(rect, radius), paint);
+        } else {
+            d.fill(Path::rounded_rect(rect, radius), bg);
+        }
         let pad = 18.0 * z;
         let top = photo_h + 30.0 * z;
         // Courbe d'abord : le texte passe dessus.
@@ -1614,6 +1614,7 @@ impl Scale {
     fn new() -> Self {
         let (card, v) = ui::panel("");
         let canvas = Canvas::new();
+        canvas.set_cursor(CursorShape::Default);
         canvas.set_minimum_size(300, 64);
         canvas.set_hexpand(true);
         v.add_widget(&canvas);
@@ -1647,7 +1648,7 @@ impl Scale {
                 ((-e_ext + t * 2.0 * e_ext) * 10.0).round() / 10.0
             };
             match e.phase {
-                PointerPhase::Down => {
+                PointerPhase::Down if e.button == MouseButton::Primary || e.button == MouseButton::None => {
                     let v = value(e.x as f64);
                     let lo = s.bottom.unwrap_or(-e_ext);
                     let hi = s.top.unwrap_or(e_ext);
@@ -1774,4 +1775,24 @@ fn draw_scale(s: &ScaleState, w: f64, h: f64) -> Drawing {
     let _ = h;
     let _ = STATE_ORDER;
     d
+}
+
+/// Bandeau de la nouvelle version du client (comme l'aperçu du client Tauri).
+fn client_banner(b: &ui::Banner) {
+    use crate::update::Phase;
+    let Some(f) = crate::update::banner() else {
+        b.set_visible(false);
+        return;
+    };
+    b.set_title(&tr1("ThermoBox {0} est disponible", &f.version.tag));
+    let busy = crate::update::busy();
+    match crate::update::phase() {
+        Phase::Downloading(Some(p)) => b.set_text(&tr1("Téléchargement… {0} %", (p * 100.0).round() as i32)),
+        Phase::Downloading(None) => b.set_text(&tr("Téléchargement…")),
+        Phase::Installing => b.set_text(&tr("Installation : ThermoBox va redémarrer.")),
+        _ => b.set_text(&crate::update::error().unwrap_or_else(|| tr("Elle s'installe en quelques secondes, puis l'application redémarre."))),
+    }
+    b.set_action(&if busy { String::new() } else { tr("Installer et redémarrer") });
+    b.set_dismiss(&if busy { String::new() } else { tr("Plus tard") });
+    b.set_visible(true);
 }

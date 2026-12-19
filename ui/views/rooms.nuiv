@@ -1,0 +1,37 @@
+<!-- Bâtiments et salles (Pièces) : l'arbre, et à côté le détail ou les
+     éléments rattachés à rien, d'où on les glisse dans l'arbre. -->
+<ScrollArea id="root" class="page">
+  <VBox>
+    <VBox class="page-body">
+      <HBox class="page-head">
+        <VBox class="page-titles">
+          <Label class="eyebrow">Organisation</Label>
+          <Label id="title" class="page-title">Bâtiments et salles</Label>
+          <Label id="help" class="dim"/>
+        </VBox>
+        <Button id="table" icon="list" button-style="tonal" v-align="start">Gérer en tableau</Button>
+        <Button id="add" icon="add" button-style="accent" v-align="start">Nouveau bâtiment</Button>
+      </HBox>
+      <SearchField id="search" placeholder="Rechercher un bâtiment, un étage, une salle…"/>
+      <HBox spacing="16">
+        <Card class="panel" h-expand="true">
+          <VBox>
+            <Tree id="tree" min-width="380" min-height="420" v-expand="true"/>
+          </VBox>
+        </Card>
+        <Card id="side-card" class="panel" min-width="340" v-align="start">
+          <VBox>
+            <Segmented id="side-tabs" items="Détail;Non rattachés" selected="0"/>
+            <Stack id="side">
+              <VBox id="detail" spacing="12"/>
+              <VBox spacing="8">
+                <Label class="dim">Glisse-les sur un bâtiment, un étage ou une salle. Garde-le au-dessus d'un élément replié pour l'ouvrir.</Label>
+                <Tree id="loose" min-width="280" min-height="320"/>
+              </VBox>
+            </Stack>
+          </VBox>
+        </Card>
+      </HBox>
+    </VBox>
+  </VBox>
+</ScrollArea>

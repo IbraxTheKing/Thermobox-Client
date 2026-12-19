@@ -1,0 +1,33 @@
+<!-- Aperçu / Maison : en-tête (phrase de la maison, taille des cartes),
+     bandeaux, voyants et filtres du panneau, puis les sections de cartes
+     (construites en Rust, à l'approche de l'écran). -->
+<ScrollArea id="root" class="page">
+  <VBox>
+    <VBox class="page-body">
+      <HBox class="page-head">
+        <VBox class="page-titles" spacing="4">
+          <Label id="title" class="page-title">Aperçu</Label>
+          <Label id="greeting" class="greeting"/>
+          <Label id="under" class="dim"/>
+          <HBox>
+            <RichText id="sentence" class="home-sentence"/>
+            <Spacer/>
+          </HBox>
+        </VBox>
+        <HBox id="sizes" class="card-sizes"/>
+        <Button id="refresh" icon="refresh" tooltip="Actualiser" v-align="end"/>
+      </HBox>
+      <Slot id="client-update"/>
+      <Slot id="update"/>
+      <HBox id="lights" class="lights" homogeneous="true"/>
+      <HBox id="toolbar" class="toolbar">
+        <SearchField id="search" h-expand="true"/>
+        <ComboBox id="building" min-width="220"/>
+      </HBox>
+      <Slot id="scale"/>
+      <Slot id="devices"/>
+      <VBox id="content" class="sections"/>
+      <Spacer/>
+    </VBox>
+  </VBox>
+</ScrollArea>

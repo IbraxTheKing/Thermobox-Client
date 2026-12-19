@@ -2,7 +2,7 @@
 //! appliquées tout de suite, en quatre groupes (Apparence, Utilitaire,
 //! Notifications, Divers).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use nativeui::prelude::*;
@@ -16,10 +16,15 @@ use crate::theme;
 use crate::ui;
 
 pub struct Preferences {
-    root: ui::PageRoot,
+    root: ScrollArea,
     body: VBoxLayout,
     /// Pastilles d'accent : (choix, pastille) redessinées à chaque changement.
     swatches: RefCell<Vec<(String, Canvas)>>,
+    /// Onglet : 0 tout, 1 apparence, 2 utilitaire, 3 notifications, 4 divers.
+    tab: Cell<usize>,
+    /// État des mises à jour du client (refait à chaque changement).
+    updates: RefCell<Option<VBoxLayout>>,
+    _view: View,
 }
 
 thread_local! {
@@ -31,15 +36,21 @@ fn page() -> Rc<Preferences> {
 }
 
 pub fn build() {
-    let root = ui::page_root(760);
-    let eyebrow = Label::styled(&tr("Mon expérience"), TextStyle::Caption);
-    eyebrow.set_tone(Tone::Accent);
-    root.body.add_widget(&eyebrow);
-    root.body.add_widget(&Label::styled(&tr("Préférences"), TextStyle::LargeTitle));
-    let body = VBoxLayout::with_spacing(16);
-    root.body.add_widget(&body);
-    root.body.add_stretch();
-    let me = Rc::new(Preferences { root, body, swatches: RefCell::new(Vec::new()) });
+    let view = crate::views::view(nativeui::include_ui!("ui/views/preferences.nuiv"));
+    let tabs: SegmentedControl = view.get("tabs");
+    tabs.current_index_changed().connect(|i| {
+        let p = page();
+        p.tab.set(i.unwrap_or(0));
+        p.render();
+    });
+    let me = Rc::new(Preferences {
+        root: view.get("root"),
+        body: view.get("body"),
+        swatches: RefCell::new(Vec::new()),
+        tab: Cell::new(0),
+        updates: RefCell::new(None),
+        _view: view,
+    });
     PAGE.with(|p| *p.borrow_mut() = Some(me.clone()));
     // Changement du thème du système, de l'accent : les pastilles suivent.
     app().app.appearance_changed().connect(|_| {
@@ -47,7 +58,12 @@ pub fn build() {
             p.redraw_swatches();
         }
     });
-    app().register("preferences", &tr("Préférences"), &me.root.scroll, me.clone());
+    crate::update::on_change(|| {
+        if let Some(b) = page().updates.borrow().as_ref() {
+            crate::pages::updates::fill(b);
+        }
+    });
+    app().register("preferences", &tr("Préférences"), &me.root, me.clone());
 }
 
 impl Page for Preferences {
@@ -128,12 +144,22 @@ impl Preferences {
     fn render(&self) {
         self.body.clear();
         self.swatches.borrow_mut().clear();
-        self.appearance();
-        self.tools();
-        if app().session().is_some() {
+        *self.updates.borrow_mut() = None;
+        // Onglets : tout, ou une seule section.
+        let t = self.tab.get();
+        if t == 0 || t == 1 {
+            self.appearance();
+        }
+        if t == 0 || t == 2 {
+            self.tools();
+        }
+        if (t == 0 || t == 3) && app().session().is_some() {
             self.notifications();
         }
-        self.misc();
+        if t == 0 || t == 4 {
+            self.updates();
+            self.misc();
+        }
     }
 
     // ── Apparence ──
@@ -288,6 +314,40 @@ impl Preferences {
                 Some(&blur),
             ));
         }
+        // Thème personnalisé : une feuille .nuis par-dessus le style du client.
+        let current = a.prefs.borrow().user_style.clone().filter(|p| !p.is_empty());
+        let buttons = HBoxLayout::with_spacing(8);
+        let choose = ui::button(StandardIcon::FolderOpen, &tr("Choisir…"), ButtonStyle::Tonal);
+        choose.clicked().connect(|_| {
+            let a = app();
+            a.app.pick_file(&a.win, &tr("Thème personnalisé"), &[FileFilter::new(&tr("Styles NativeUI"), &["nuis"])], |path| {
+                let Some(path) = path else { return };
+                let p = path.display().to_string();
+                match crate::views::set_user_style(Some(&p)) {
+                    Ok(()) => {
+                        change(|x| x.user_style = Some(p.clone()));
+                        app().toast(&tr("Thème appliqué"), Tone::Neutral);
+                    }
+                    Err(e) => app().toast(&e, Tone::Error),
+                }
+                page().render();
+            });
+        });
+        buttons.add_widget(&choose);
+        if current.is_some() {
+            let remove = ui::button(StandardIcon::Close, &tr("Retirer"), ButtonStyle::Flat);
+            remove.clicked().connect(|_| {
+                let _ = crate::views::set_user_style(None);
+                change(|x| x.user_style = None);
+                page().render();
+            });
+            buttons.add_widget(&remove);
+        }
+        let hint = match &current {
+            Some(p) => tr1("{0} — appliqué par-dessus le style du client, et relu dès qu'il change.", p),
+            None => tr("Une feuille de style NativeUI (.nuis) appliquée par-dessus le style du client : couleurs, marges, typographie, avec des blocs @platform et @scheme."),
+        };
+        v.add_widget(&row(StandardIcon::Edit, &tr("Thème personnalisé"), &hint, None, Some(&buttons)));
         self.body.add_widget(&card);
     }
 
@@ -420,6 +480,56 @@ impl Preferences {
         self.body.add_widget(&card);
     }
 
+    // ── Mises à jour du client ──
+
+    fn updates(&self) {
+        let (card, v) = ui::panel(&tr("Mises à jour"));
+        let state = VBoxLayout::with_spacing(8);
+        crate::pages::updates::fill(&state);
+        v.add_widget(&state);
+        *self.updates.borrow_mut() = Some(state);
+
+        v.add_widget(&Separator::new());
+        // Canal : jusqu'à quel type de préversion proposer.
+        use crate::update::Kind;
+        let kinds = [Kind::Stable, Kind::Beta, Kind::Alpha, Kind::Nightly];
+        let labels: Vec<String> = kinds.iter().map(|k| crate::pages::updates::channel_name(*k)).collect();
+        let current = match crate::update::channel() {
+            Kind::Stable => 0,
+            Kind::Rc | Kind::Beta => 1,
+            Kind::Alpha => 2,
+            Kind::Nightly => 3,
+        };
+        let seg = segmented(&labels, current, move |i| {
+            let k = kinds[i.min(kinds.len() - 1)];
+            change(|p| p.update_channel = Some(k.key().to_string()));
+            crate::update::channel_changed();
+        });
+        v.add_widget(&row(
+            StandardIcon::Download,
+            &tr("Canal"),
+            &tr("Stable : les versions publiées. Bêta : aussi les bêtas et les RC. Alpha : aussi les alphas. Nightly : chaque nuit, la version en cours de développement."),
+            None,
+            Some(&seg),
+        ));
+        let auto = Switch::new(app().prefs.borrow().update_check);
+        auto.toggled().connect(|on| {
+            let on = *on;
+            change(|p| p.update_check = on);
+            if on {
+                crate::update::check(false);
+            }
+        });
+        v.add_widget(&row(
+            StandardIcon::Refresh,
+            &tr("Rechercher automatiquement"),
+            &tr("Au démarrage puis une fois par jour, sur GitHub"),
+            None,
+            Some(&auto),
+        ));
+        self.body.add_widget(&card);
+    }
+
     // ── Divers ──
 
     fn misc(&self) {
@@ -450,6 +560,7 @@ fn platform() -> String {
 /// Pastille d'accent : disque de la couleur, coche si c'est le choix courant.
 fn swatch(id: &str, color: Option<Color>) -> Canvas {
     let c = Canvas::new();
+    c.set_cursor(CursorShape::Default);
     c.set_minimum_size(30, 30);
     let id = id.to_string();
     c.on_draw(move |w, h| {

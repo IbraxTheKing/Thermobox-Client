@@ -1,0 +1,42 @@
+<!-- À propos : la marque, les versions, le code source, les crédits. -->
+<ScrollArea id="root" class="page">
+  <VBox>
+    <VBox class="page-body narrow" max-width="720">
+      <Label class="eyebrow">Thermobox</Label>
+      <Label class="page-title">À propos</Label>
+
+      <HBox id="mark" spacing="16">
+        <Image id="logo" min-width="64" min-height="64" max-width="64" v-align="center"/>
+        <VBox spacing="4" v-align="center">
+          <Label text-style="title">Thermobox</Label>
+          <Label class="dim">La température de chaque salle, en un coup d'œil.</Label>
+          <Badge id="version" tone="accent" h-align="start"/>
+        </VBox>
+      </HBox>
+
+      <Card class="panel">
+        <VBox>
+          <Label class="panel-title">Versions</Label>
+          <VBox id="versions" spacing="12"/>
+        </VBox>
+      </Card>
+
+      <Card class="panel">
+        <VBox>
+          <Label class="panel-title">Code source</Label>
+          <VBox id="repos" spacing="12"/>
+        </VBox>
+      </Card>
+
+      <Card class="panel">
+        <VBox>
+          <Label class="panel-title">Crédits</Label>
+          <VBox id="credits" spacing="12"/>
+        </VBox>
+      </Card>
+
+      <Label class="dim">ThermoBox est distribué sous licence MIT. © 2026 ib.</Label>
+      <Spacer/>
+    </VBox>
+  </VBox>
+</ScrollArea>

@@ -17,26 +17,41 @@ pub struct PageRoot {
     pub body: VBoxLayout,
 }
 
+/// Racine d'une page sans vue `.nuiv` (classes `page` / `page-body` du
+/// style) ; les pages décrites par une vue ont la même structure.
 pub fn page_root(max_width: i32) -> PageRoot {
     let scroll = ScrollArea::new();
-    let body = VBoxLayout::with_spacing(16);
-    body.set_contents_margins(24, 16, 24, 32);
+    scroll.set_class("page", true);
+    let body = VBoxLayout::new();
+    body.set_class("page-body", true);
+    // La colonne de lecture centrée dans une boîte pleine largeur : posée
+    // directement dans la zone défilante, WinUI la centrait sur une
+    // largeur fausse (contenu décalé à droite et coupé).
+    let outer = VBoxLayout::new();
+    outer.set_hexpand(true);
+    outer.add_widget(&body);
     if max_width > 0 {
+        body.set_class("narrow", true);
         body.set_max_width(max_width);
     }
-    scroll.set_widget(&body);
+    scroll.set_widget(&outer);
     PageRoot { scroll, body }
+}
+
+/// Texte d'une classe du style (`dim`, `lead`, `eyebrow`…).
+pub fn text(text: &str, class: &str) -> Label {
+    let l = Label::new(text);
+    l.set_class(class, true);
+    l
 }
 
 pub fn label(text: &str, style: TextStyle) -> Label {
     Label::styled(text, style)
 }
 
-pub fn dim(text: &str) -> Label {
-    let l = Label::styled(text, TextStyle::Caption);
-    l.set_tone(Tone::Dim);
-    l.set_word_wrap(true);
-    l
+/// Texte secondaire (classe `dim` : légende, ton atténué, retour à la ligne).
+pub fn dim(t: &str) -> Label {
+    text(t, "dim")
 }
 
 pub fn wrap(text: &str) -> Label {
@@ -45,43 +60,43 @@ pub fn wrap(text: &str) -> Label {
     l
 }
 
-/// Titre de section suivi de son contenu, dans une carte.
+/// Titre de section suivi de son contenu, dans une carte (classe `panel`).
 pub fn panel(title: &str) -> (Any, VBoxLayout) {
     let card = Card::new();
-    let v = VBoxLayout::with_spacing(12);
+    card.set_class("panel", true);
+    let v = VBoxLayout::new();
     if !title.is_empty() {
-        v.add_widget(&Label::styled(title, TextStyle::Heading));
+        v.add_widget(&text(title, "panel-title"));
     }
     card.set_layout(&v);
     (any(&card), v)
 }
 
-/// Titre de section hors carte.
+/// Titre de section hors carte (classe `section`).
 pub fn section_title(title: &str) -> Label {
-    let l = Label::styled(title, TextStyle::Heading);
-    l.set_margins(Margins { left: 0, top: 8, right: 0, bottom: 0 });
-    l
+    text(title, "section")
 }
 
-/// Ligne « libellé (aide) ……… contrôle », façon réglages.
+/// Ligne « libellé (aide) ……… contrôle », façon réglages (`setting-row`).
 pub fn setting_row(title: &str, hint: &str, control: &impl Widget) -> HBoxLayout {
-    let row = HBoxLayout::with_spacing(16);
-    let text = VBoxLayout::with_spacing(2);
-    text.add_widget(&Label::new(title));
+    let row = HBoxLayout::new();
+    row.set_class("setting-row", true);
+    let t = VBoxLayout::new();
+    t.add_widget(&Label::new(title));
     if !hint.is_empty() {
-        text.add_widget(&dim(hint));
+        t.add_widget(&dim(hint));
     }
-    text.set_hexpand(true);
-    row.add_widget(&text);
+    row.add_widget(&t);
     control.set_valign(Align::Center);
     row.add_widget(control);
     row
 }
 
-/// Champ de formulaire : libellé au-dessus, aide en dessous.
+/// Champ de formulaire : libellé au-dessus, aide en dessous (`field`).
 pub fn field(title: &str, control: &impl Widget, hint: &str) -> VBoxLayout {
-    let v = VBoxLayout::with_spacing(4);
-    v.add_widget(&Label::styled(title, TextStyle::Strong));
+    let v = VBoxLayout::new();
+    v.set_class("field", true);
+    v.add_widget(&text(title, "field-title"));
     control.set_hexpand(true);
     v.add_widget(control);
     if !hint.is_empty() {
@@ -97,34 +112,26 @@ pub fn message(title: &str, text: &str, tone: Tone) -> InfoBar {
     m
 }
 
-/// État vide d'une liste.
-pub fn empty_state(icon: StandardIcon, title: &str, text: &str) -> VBoxLayout {
-    let v = VBoxLayout::with_spacing(8);
-    v.set_contents_margins(16, 40, 16, 40);
-    let i = Icon::sized(icon, 40);
-    i.set_tone(Tone::Dim);
-    i.set_halign(Align::Center);
-    v.add_widget(&i);
-    let t = Label::styled(title, TextStyle::Heading);
-    t.set_halign(Align::Center);
-    v.add_widget(&t);
-    if !text.is_empty() {
-        let d = dim(text);
-        d.set_halign(Align::Center);
-        v.add_widget(&d);
+/// État vide d'une liste (`empty-state`).
+pub fn empty_state(icon: StandardIcon, title: &str, t: &str) -> VBoxLayout {
+    let v = VBoxLayout::new();
+    v.set_class("empty-state", true);
+    v.add_widget(&Icon::new(icon));
+    v.add_widget(&text(title, "empty-title"));
+    if !t.is_empty() {
+        v.add_widget(&dim(t));
     }
     v
 }
 
-/// Chargement en cours.
-pub fn loading(text: &str) -> HBoxLayout {
-    let h = HBoxLayout::with_spacing(10);
-    h.set_contents_margins(8, 24, 8, 24);
-    h.set_halign(Align::Center);
+/// Chargement en cours (`loading`).
+pub fn loading(t: &str) -> HBoxLayout {
+    let h = HBoxLayout::new();
+    h.set_class("loading", true);
     let s = Spinner::new();
     s.set_active(true);
     h.add_widget(&s);
-    h.add_widget(&dim(text));
+    h.add_widget(&dim(t));
     h
 }
 
@@ -337,6 +344,44 @@ pub fn room_photo(id: i64, version: i64, w: u32, h: u32, done: impl FnOnce(Rc<(u
     );
 }
 
+/// Photo d'une salle pour une carte : recadrée, en noir et blanc (cases du
+/// panneau) ou un peu désaturée (tuiles), comme le client Tauri.
+pub fn room_photo_styled(id: i64, version: i64, w: u32, h: u32, gray: bool, done: impl FnOnce(Rc<(u32, u32, Vec<u8>)>) + 'static) {
+    let key = format!("room:{id}:{version}:{w}x{h}:{}", if gray { "g" } else { "s" });
+    if let Some(img) = cached_image(&key) {
+        done(img);
+        return;
+    }
+    crate::app::request(
+        move |a| {
+            a.get_bytes(&format!("/rooms/{id}/image"), &[("v", version.to_string())]).map(|b| {
+                decode_cover(&b, w, h).map(|(w, h, mut px)| {
+                    for p in px.chunks_exact_mut(4) {
+                        let (r, g, b) = (p[0] as f32, p[1] as f32, p[2] as f32);
+                        let l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                        let k = if gray { 0.0 } else { 0.85 };
+                        // Noir et blanc : contraste 0,9, luminosité 1,05.
+                        let f = |c: f32| {
+                            let v = l + (c - l) * k;
+                            let v = if gray { ((v - 128.0) * 0.9 + 128.0) * 1.05 } else { v };
+                            v.clamp(0.0, 255.0) as u8
+                        };
+                        p[0] = f(r);
+                        p[1] = f(g);
+                        p[2] = f(b);
+                    }
+                    (w, h, px)
+                })
+            })
+        },
+        move |r| {
+            if let Ok(Some(img)) = r {
+                done(cache_image(&key, img));
+            }
+        },
+    );
+}
+
 /// Logo d'un serveur.
 pub fn server_logo(base: &str, size: u32, done: impl FnOnce(Rc<(u32, u32, Vec<u8>)>) + 'static) {
     let key = format!("logo:{base}:{size}");
@@ -365,6 +410,7 @@ pub fn image_view(img: &(u32, u32, Vec<u8>), w: i32, h: i32) -> ImageView {
 /// Avatar rond avec une initiale (dessiné).
 pub fn avatar(text: &str, size: i32, color: Color) -> Canvas {
     let c = Canvas::new();
+    c.set_cursor(CursorShape::Default);
     c.set_minimum_size(size, size);
     c.set_hexpand(false);
     c.set_vexpand(false);
@@ -436,6 +482,8 @@ pub struct Banner {
     title: Label,
     text: Label,
     pub action: PushButton,
+    /// Second bouton (« Plus tard »), caché par défaut.
+    pub dismiss: PushButton,
     tone: std::rc::Rc<std::cell::Cell<Tone>>,
 }
 
@@ -462,8 +510,13 @@ impl Banner {
         action.set_valign(Align::Center);
         action.set_visible(false);
         row.add_widget(&action);
+        let dismiss = PushButton::new("");
+        dismiss.set_style(ButtonStyle::Link);
+        dismiss.set_valign(Align::Center);
+        dismiss.set_visible(false);
+        row.add_widget(&dismiss);
         root.set_layout(&row);
-        let b = Self { root, icon, title, text, action, tone: std::rc::Rc::new(std::cell::Cell::new(tone)) };
+        let b = Self { root, icon, title, text, action, dismiss, tone: std::rc::Rc::new(std::cell::Cell::new(tone)) };
         b.paint();
         b
     }
@@ -478,6 +531,10 @@ impl Banner {
     pub fn set_action(&self, label: &str) {
         self.action.set_text(label);
         self.action.set_visible(!label.is_empty());
+    }
+    pub fn set_dismiss(&self, label: &str) {
+        self.dismiss.set_text(label);
+        self.dismiss.set_visible(!label.is_empty());
     }
     pub fn set_visible(&self, v: bool) {
         self.root.set_visible(v);
@@ -511,5 +568,6 @@ impl Banner {
         self.text.set_foreground(Some(ink.with_alpha(220)));
         self.icon.set_foreground(Some(ink));
         self.action.set_foreground(Some(ink));
+        self.dismiss.set_foreground(Some(ink));
     }
 }

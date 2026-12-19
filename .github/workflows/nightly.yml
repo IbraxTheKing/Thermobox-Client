@@ -1,0 +1,112 @@
+name: Nightly pre-release
+
+# Native client, same logic as the Angular client and the ThermoBox server (their nightly.yml).
+# Nightly of the next version, built from the dev/ branch. The client is a rolling release: after
+# the stable 26.12.0, in December, dev/ prepares 26.12.1 (26.12.1-nightly.<n>); in January, 27.01.0
+# (format of the README; the former nightlies in -nightly-<n> are still counted).
+#
+# Branch built: dev/<series> (e.g. dev/26.11) when it exists, else the "dev" branch, else the only
+# dev/* branch.
+# The pre-release is created first, then desktop.yml builds the Windows, macOS and Linux apps and
+# adds them with the latest.json the apps on the Nightly channel update themselves with.
+#
+# A cron only reads the workflow file on the default branch of the repository (main).
+
+on:
+  schedule:
+    - cron: '0 2 * * *'   # every day at 02:00 UTC (04:00 in Paris in summer, 03:00 in winter)
+  workflow_dispatch:       # can be started by hand from the Actions tab
+    inputs:
+      branch:
+        description: dev/ branch to build (empty = automatic choice)
+        required: false
+
+permissions:
+  contents: write          # needed to create the tag and the release
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.version.outputs.build }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # every tag and every branch
+
+      # Version: the next one of the rolling release (scripts/next-version.sh), 26.12.1 after
+      # 26.12.0 in December, 27.01.0 in January. Series: its YY.MM, for the dev/<series> branch.
+      - name: dev/ branch and version
+        id: version
+        env:
+          REQUESTED: ${{ inputs.branch }}
+        run: |
+          stable=$(git tag --list | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -V | tail -n1 || true)
+          base=$(bash scripts/next-version.sh)
+          series=${base%.*}
+
+          branches=$(git branch -r --format='%(refname:short)' | sed -n 's#^origin/##p' | grep -E '^dev(/|$)' || true)
+          if [ -n "$REQUESTED" ]; then
+            branch="$REQUESTED"
+          elif echo "$branches" | grep -qx "dev/$series"; then
+            branch="dev/$series"
+          elif echo "$branches" | grep -qx "dev"; then
+            branch="dev"
+          elif [ -n "$branches" ] && [ "$(echo "$branches" | wc -l)" -eq 1 ]; then
+            branch="$branches"
+          else
+            echo "No dev/ branch to build (expected: dev/$series). dev/ branches: ${branches:-none}"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git rev-parse -q --verify "origin/$branch^{commit}" >/dev/null; then
+            echo "::error::Branch $branch not found"
+            exit 1
+          fi
+          commit=$(git rev-parse "origin/$branch")
+
+          # Last nightly of this version, whichever separator it was named with
+          last=$(git tag --list "${base}-nightly[.-]*" | sed -E "s/^${base//./\.}-nightly[.-]//" | grep -E '^[0-9]+$' | sort -n | tail -n1 || true)
+          if [ -n "$last" ]; then
+            last_tag=$(git tag --list "${base}-nightly.${last}" "${base}-nightly-${last}" | head -n1)
+          fi
+          if [ -n "$last" ] && [ "$(git rev-list -n1 "$last_tag")" = "$commit" ]; then
+            echo "No new commit on $branch since $last_tag, nothing to publish."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          tag="${base}-nightly.$(( ${last:-0} + 1 ))"
+          echo "Last stable: ${stable:-none}; $branch -> $tag"
+          {
+            echo "build=true"
+            echo "tag=$tag"
+            echo "branch=$branch"
+            echo "commit=$commit"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create the pre-release
+        if: steps.version.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          gh release create "$tag" \
+            --target "${{ steps.version.outputs.commit }}" \
+            --prerelease \
+            --title "$tag ($(date -u +%Y-%m-%d), ${{ steps.version.outputs.branch }})" \
+            --generate-notes
+
+  # Windows, macOS and Linux apps, added to the same pre-release
+  desktop:
+    needs: nightly
+    if: needs.nightly.outputs.build == 'true'
+    uses: ./.github/workflows/desktop.yml
+    with:
+      tag: ${{ needs.nightly.outputs.tag }}
+    secrets: inherit

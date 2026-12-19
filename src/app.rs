@@ -114,9 +114,54 @@ pub fn spawn<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done:
             d(v)
         }
     });
-    std::thread::spawn(move || {
+    pool().send(Box::new(move || {
         let _ = tx.send(work());
-    });
+    }));
+}
+
+/// Travail en arrière-plan : un petit nombre de fils fixes au lieu d'un
+/// fil par requête. Avec un gros serveur (des milliers de salles, des
+/// millions de mesures), des centaines de requêtes simultanées faisaient
+/// tomber l'application ; ici elles attendent leur tour.
+const WORKERS: usize = 6;
+
+type Job = Box<dyn FnOnce() + Send>;
+
+struct Pool {
+    tx: std::sync::Mutex<std::sync::mpsc::Sender<Job>>,
+}
+
+impl Pool {
+    fn send(&self, job: Job) {
+        if let Ok(tx) = self.tx.lock() {
+            let _ = tx.send(job);
+        }
+    }
+}
+
+fn pool() -> &'static Pool {
+    static POOL: std::sync::OnceLock<Pool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<Job>();
+        let rx = std::sync::Arc::new(std::sync::Mutex::new(rx));
+        for i in 0..WORKERS {
+            let rx = rx.clone();
+            let _ = std::thread::Builder::new().name(format!("thermobox-{i}")).spawn(move || loop {
+                let job = match rx.lock() {
+                    Ok(r) => r.recv(),
+                    Err(_) => return,
+                };
+                match job {
+                    // Une panique dans un travail ne tue pas le fil.
+                    Ok(j) => {
+                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(j));
+                    }
+                    Err(_) => return,
+                }
+            });
+        }
+        Pool { tx: std::sync::Mutex::new(tx) }
+    })
 }
 
 /// Appel au serveur de la session : `done` reçoit le résultat ; une
@@ -191,9 +236,10 @@ impl App {
         w.resize(1280, 820);
         w.set_minimum_window_size(900, 600);
         w.set_sidebar_title("Thermobox");
-        // Comme le client Tauri : barre latérale fixe, sans ☰ ni Retour dans
-        // la barre de titre (le Retour est dans la page de la salle).
-        w.set_sidebar_toggle(false);
+        // Barre latérale repliable (☰), réduite d'elle-même quand la fenêtre
+        // devient étroite ; pas de Retour dans la barre de titre (il est dans
+        // la page de la salle, comme le client Tauri).
+        w.set_sidebar_toggle(true);
         theme::apply();
 
         let me = self.clone();
@@ -657,18 +703,21 @@ impl App {
             }
         }
         *self.route.borrow_mut() = Some(Route { page: page.to_string(), arg });
-        self.switching.set(true);
-        self.win.set_current_page(page);
-        // Chaque page affiche son grand titre ; pas d'en-tête en double.
-        self.win.set_page_title("");
-        self.switching.set(false);
+        // La page se remplit d'abord, puis elle entre : la transition de la
+        // pile anime une page complète (sinon le contenu se reconstruisait
+        // pendant la transition et les animations se chevauchaient).
         let pg = self.pages.borrow().get(page).cloned();
-        if let Some(pg) = pg {
+        if let Some(pg) = &pg {
             if let Some(t) = pg.title(arg) {
                 self.set_page_name(&t);
             }
             pg.show(arg);
         }
+        self.switching.set(true);
+        self.win.set_current_page(page);
+        // Chaque page affiche son grand titre ; pas d'en-tête en double.
+        self.win.set_page_title("");
+        self.switching.set(false);
     }
 
     /// Nom de la page dans la barre de titre (« Thermobox · Salle 101 »,

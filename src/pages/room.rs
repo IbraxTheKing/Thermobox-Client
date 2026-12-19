@@ -20,11 +20,18 @@ use crate::i18n::{tr, tr1, tr2};
 use crate::theme;
 use crate::ui;
 
+mod device_view;
+
 const MAX_PHOTO: u64 = 10 * 1024 * 1024;
 const PAGE: usize = 10;
+/// Courbes dessinées au plus (salles d'un bâtiment, boîtiers d'une salle).
+const MAX_CURVES: usize = 12;
+/// Tuiles et puces affichées au plus (salles, boîtiers, contenu).
+const TILES: usize = 48;
 
 pub struct RoomPage {
-    root: ui::PageRoot,
+    root: ScrollArea,
+    _view: View,
     body: VBoxLayout,
     id: Cell<Option<i64>>,
     detail: RefCell<Option<DetailElement>>,
@@ -41,6 +48,8 @@ pub struct RoomPage {
     apply: RefCell<Option<PushButton>>,
     apply_shown: Cell<bool>,
     generation: Cell<u32>,
+    /// Page d'un boîtier : chiffres de la période (valeur, note, carte).
+    device_cells: RefCell<Vec<(Label, Label, Any)>>,
 }
 
 thread_local! {
@@ -52,12 +61,12 @@ fn page() -> Rc<RoomPage> {
 }
 
 pub fn build() {
-    let root = ui::page_root(1100);
-    let body = VBoxLayout::with_spacing(18);
-    root.body.add_widget(&body);
-    root.body.add_stretch();
+    let view = crate::views::view(nativeui::include_ui!("ui/views/room.nuiv"));
+    let root: ScrollArea = view.get("root");
+    let body: VBoxLayout = view.get("body");
     let me = Rc::new(RoomPage {
         root,
+        _view: view,
         body,
         id: Cell::new(None),
         detail: RefCell::new(None),
@@ -73,9 +82,10 @@ pub fn build() {
         apply: RefCell::new(None),
         apply_shown: Cell::new(false),
         generation: Cell::new(0),
+        device_cells: RefCell::new(Vec::new()),
     });
     PAGE_REF.with(|p| *p.borrow_mut() = Some(me.clone()));
-    app().register("room", &tr("Salle"), &me.root.scroll, me.clone());
+    app().register("room", &tr("Salle"), &me.root, me.clone());
 }
 
 impl Page for RoomPage {
@@ -156,6 +166,10 @@ impl RoomPage {
         let can_set = s.as_ref().map(|s| s.manager()).unwrap_or(false);
         let sees_devices = a.tree().map(|t| t.devices_visible).unwrap_or(admin);
         let device = e.kind == RoomKind::Device;
+        if device {
+            self.render_device(&d);
+            return;
+        }
         let container = matches!(e.kind, RoomKind::Building | RoomKind::Floor);
         let panel = !a.home();
         let dark = theme::dark();
@@ -233,13 +247,16 @@ impl RoomPage {
             let chips = FlowLayout::new();
             chips.set_spacing(6);
             chips.add_widget(&ui::dim(&tr("Contient")));
-            for c in &d.children {
+            for c in d.children.iter().take(TILES) {
                 let b = PushButton::with_icon(c.kind.icon(), &c.name.clone().unwrap_or_default());
                 b.set_style(ButtonStyle::Tonal);
                 b.set_enabled(c.accessible);
                 let id = c.id;
                 b.clicked().connect(move |_| app().open_room(id));
                 chips.add_widget(&b);
+            }
+            if d.children.len() > TILES {
+                chips.add_widget(&ui::dim(&tr1("et {0} de plus", d.children.len() - TILES)));
             }
             self.body.add_widget(&chips);
         }
@@ -396,54 +413,50 @@ impl RoomPage {
         }
         hero.add_widget(&reading);
 
-        // Photo
-        let mut photo_below: Option<VBoxLayout> = None;
+        // Photo à côté de la lecture (client Tauri : grande, coins très
+        // arrondis, recadrée ; « Changer » et la corbeille posés dessus).
         if e.kind == RoomKind::Room || device {
-            let ph = VBoxLayout::with_spacing(8);
-            ph.set_hexpand(false);
-            ph.set_fixed_width(360);
-            ph.set_valign(Align::Start);
             if let Some(v) = e.image {
+                let ov = Overlay::new();
+                ov.set_hexpand(true);
+                ov.set_valign(if panel { Align::Fill } else { Align::Center });
                 let img = ImageView::new();
-                img.set_minimum_size(360, 270);
-                img.set_fixed_width(360);
-                img.set_hexpand(false);
-                img.set_corner_radius(12);
-                ph.add_widget(&img);
+                img.set_cover(true);
+                img.set_minimum_size(240, 340);
+                img.set_hexpand(true);
+                img.set_corner_radius(28);
+                ov.add_widget(&img);
                 let iv = img.clone();
-                ui::room_photo(e.id, v, 720, 540, move |p| {
+                ui::room_photo(e.id, v, 1040, 680, move |p| {
                     iv.set_rgba(p.0, p.1, p.2.clone());
                     Animation::new(&iv).duration(durations::NORMAL).opacity(0.0, 1.0).start();
                 });
                 if admin {
                     let row = HBoxLayout::with_spacing(8);
-                    let change = ui::button(StandardIcon::Photo, &tr("Changer"), ButtonStyle::Tonal);
+                    row.set_halign(Align::End);
+                    row.set_valign(Align::End);
+                    row.set_margins(Margins { left: 0, top: 0, right: 14, bottom: 14 });
+                    let change = ui::button(StandardIcon::Photo, &tr("Changer"), ButtonStyle::Standard);
                     change.clicked().connect(|_| page().upload());
                     let remove = ui::icon_button(StandardIcon::Delete, &tr("Retirer la photo"));
+                    remove.set_style(ButtonStyle::Standard);
                     remove.clicked().connect(|_| page().remove_photo());
                     row.add_widget(&change);
                     row.add_widget(&remove);
-                    ph.add_widget(&row);
+                    ov.add_widget(&row);
                 }
-                if panel {
-                    hero.add_widget(&ph);
-                } else {
-                    // Maison : le cadran garde toute la largeur ; la photo
-                    // vient dessous.
-                    ph.set_halign(Align::Center);
-                    photo_below = Some(ph);
-                }
+                hero.add_widget(&ov);
+                // Maison : deux colonnes égales ; panneau : la lecture un
+                // peu plus large.
+                hero.set_homogeneous(true);
             } else if admin {
                 let add = ui::button(StandardIcon::Photo, &tr("Ajouter une photo"), ButtonStyle::Tonal);
-                add.set_valign(Align::Start);
+                add.set_halign(Align::Center);
                 add.clicked().connect(|_| page().upload());
                 rv.add_widget(&add);
             }
         }
         self.body.add_widget(&hero);
-        if let Some(ph) = photo_below.take() {
-            self.body.add_widget(&ph);
-        }
         Animation::new(&reading).duration(durations::NORMAL).easing(Easing::Decelerate).opacity(0.0, 1.0).scale((0.98, 0.98), (1.0, 1.0)).start();
 
         // Maison : options de la consigne sous le cadran
@@ -467,7 +480,7 @@ impl RoomPage {
             let flow = FlowLayout::new();
             flow.set_item_width(200);
             flow.set_spacing(10);
-            for (i, m) in d.measurements.iter().enumerate() {
+            for (i, m) in d.measurements.iter().take(TILES).enumerate() {
                 let c = Card::new();
                 let v = VBoxLayout::with_spacing(4);
                 let n = HBoxLayout::with_spacing(6);
@@ -502,7 +515,7 @@ impl RoomPage {
             let flow = FlowLayout::new();
             flow.set_item_width(200);
             flow.set_spacing(10);
-            for r in d.rooms.iter() {
+            for r in d.rooms.iter().take(TILES) {
                 flow.add_widget(&mini_room(r));
             }
             self.body.add_widget(&flow);
@@ -658,6 +671,10 @@ impl RoomPage {
 
     fn load_history(&self) {
         let Some(id) = self.id.get() else { return };
+        if self.detail.borrow().as_ref().map(|d| d.element.kind == RoomKind::Device).unwrap_or(false) {
+            self.load_device_history();
+            return;
+        }
         let (s0, s1) = self.period();
         let start = Local.timestamp_millis_opt(s0).single().unwrap();
         let end = Local.timestamp_millis_opt(s1).single().unwrap();
@@ -683,7 +700,9 @@ impl RoomPage {
                         let mut series = Vec::new();
                         let container = matches!(d.element.kind, RoomKind::Building | RoomKind::Floor);
                         if container {
-                            for (i, s) in h.rooms.iter().enumerate() {
+                            // Au plus MAX_CURVES courbes (client Tauri) : un bâtiment
+                            // de centaines de salles ne dessine que la moyenne en plus.
+                            for (i, s) in h.rooms.iter().take(MAX_CURVES).enumerate() {
                                 series.push(chart::Series::line(&s.name.clone().unwrap_or_default(), chart::series_color(i, dark), chart::points_of(&s.points)));
                             }
                             if h.rooms.len() > 1 {
@@ -698,7 +717,7 @@ impl RoomPage {
                                 });
                             }
                         } else {
-                            for (i, s) in h.devices.iter().enumerate() {
+                            for (i, s) in h.devices.iter().take(MAX_CURVES).enumerate() {
                                 series.push(chart::Series::line(&s.name.clone().unwrap_or_default(), chart::series_color(i, dark), chart::points_of(&s.points)));
                             }
                             if h.devices.len() > 1 {
@@ -928,6 +947,7 @@ pub struct Dial {
 impl Dial {
     fn new(temperature: Option<f64>, setpoint: Option<f64>, editable: bool, color: Color) -> Self {
         let canvas = Canvas::new();
+        canvas.set_cursor(CursorShape::Default);
         canvas.set_minimum_size(300, 300);
         let start = setpoint.map(format::for_input);
         let state = Rc::new(RefCell::new(DialState {
@@ -1002,7 +1022,7 @@ impl Dial {
         let r = w.min(h) / 2.0 * 0.8;
         let dist = ((e.x as f64) - cx).hypot((e.y as f64) - cy);
         match e.phase {
-            PointerPhase::Down => {
+            PointerPhase::Down if e.button == MouseButton::Primary || e.button == MouseButton::None => {
                 if (dist - r).abs() > 40.0 {
                     return;
                 }

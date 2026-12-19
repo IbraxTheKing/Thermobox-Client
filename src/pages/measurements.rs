@@ -1,7 +1,6 @@
 //! Températures / Historique — `pages/measurements/` : chiffres du moment,
 //! courbes de toutes les salles (ou des bâtiments) sur 24 h, 7 j ou 30 j,
-//! tableau comparatif triable, export CSV, et l'historique brut des mesures
-//! et consignes (modifiable par un administrateur).
+//! tableau comparatif triable, export CSV.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -10,18 +9,22 @@ use std::rc::Rc;
 use chrono::{Local, TimeZone};
 use nativeui::prelude::*;
 
-use crate::api::models::{Node, Point as ApiPoint, RoomKind, Temperature};
-use crate::app::{app, call, request, Any, Page};
+use crate::api::models::{Node, Point as ApiPoint};
+use crate::app::{app, request, Page};
 use crate::chart::{self, Pt};
 use crate::colors::{RoomState, TARGET_THRESHOLD};
 use crate::format;
 use crate::i18n::{tr, tr1, tr2};
-use crate::model::{self, Index};
+use crate::model::Index;
 use crate::theme;
 use crate::ui;
 
-const BATCH: usize = 50;
-const RAW_PAGE: usize = 20;
+/// Salles par requête de courbes (le serveur les calcule l'une après
+/// l'autre : de petites requêtes arrivent plus vite, comme le client Tauri).
+const BATCH: usize = 6;
+/// Lignes affichées (et courbes lues) à la fois ; « Afficher plus » ajoute
+/// la suite. Un serveur de milliers de salles ne lit que ce qui se voit.
+const ROWS: usize = 20;
 const NO_BUILDING: i64 = -1;
 
 #[derive(Clone)]
@@ -31,7 +34,9 @@ struct Row {
 }
 
 pub struct Measurements {
-    root: ui::PageRoot,
+    root: ScrollArea,
+    eyebrow: Label,
+    _view: View,
     title: Label,
     stats: GridLayout,
     periods: SegmentedControl,
@@ -40,21 +45,17 @@ pub struct Measurements {
     building_ids: RefCell<Vec<Option<i64>>>,
     chart: chart::LineChart,
     table: GridLayout,
-    raw_types: SegmentedControl,
-    raw: GridLayout,
-    raw_pager: Label,
-    raw_prev: PushButton,
-    raw_next: PushButton,
-    raw_add: PushButton,
     hours: Cell<i64>,
     by_building: Cell<bool>,
     building_id: Cell<Option<i64>>,
     curves: RefCell<HashMap<i64, Vec<Pt>>>,
     curves_key: RefCell<String>,
     hidden: RefCell<HashSet<i64>>,
+    /// Courbes demandées (en cours ou lues) pour la clé courante.
+    asked: RefCell<HashSet<i64>>,
+    shown: Cell<usize>,
+    more: PushButton,
     sort: Cell<(u8, bool)>,
-    raw_page: Cell<usize>,
-    raw_type: Cell<u8>,
     loading: Cell<u32>,
 }
 
@@ -67,81 +68,26 @@ fn page() -> Rc<Measurements> {
 }
 
 pub fn build() {
-    let root = ui::page_root(-1);
-    let b = &root.body;
-    let head = HBoxLayout::with_spacing(10);
-    let title = Label::styled(&tr("Températures"), TextStyle::LargeTitle);
-    title.set_hexpand(true);
-    head.add_widget(&title);
-    let refresh = ui::icon_button(StandardIcon::Refresh, &tr("Actualiser"));
-    refresh.set_style(ButtonStyle::Tonal);
-    head.add_widget(&refresh);
-    b.add_widget(&head);
-
-    let stats = GridLayout::new();
-    stats.set_homogeneous(true);
-    stats.set_horizontal_spacing(12);
-    b.add_widget(&stats);
-
-    // Courbes
-    let (card, v) = ui::panel("");
-    let bar = HBoxLayout::with_spacing(10);
-    let ct = Label::styled(&tr("Courbes"), TextStyle::Heading);
-    ct.set_hexpand(true);
-    bar.add_widget(&ct);
-    let periods = SegmentedControl::new(&["24 h", &tr("7 j"), &tr("30 j")]);
-    periods.set_current_index(Some(0));
-    bar.add_widget(&periods);
-    let by = SegmentedControl::new(&[&tr("Salles"), &tr("Bâtiments")]);
-    by.set_current_index(Some(0));
-    bar.add_widget(&by);
-    let building = ComboBox::new(&[]);
-    bar.add_widget(&building);
-    let csv = ui::button(StandardIcon::Download, &tr("Exporter (CSV)"), ButtonStyle::Flat);
-    csv.set_tool_tip(&tr("Les points de la période, une colonne par courbe"));
-    bar.add_widget(&csv);
-    v.add_widget(&bar);
+    let view = crate::views::view(nativeui::include_ui!("ui/views/measurements.nuiv"));
+    let title: Label = view.get("title");
+    let refresh: PushButton = view.get("refresh");
+    let stats: GridLayout = view.get("stats");
+    let periods: SegmentedControl = view.get("periods");
+    let by: SegmentedControl = view.get("by");
+    let building: ComboBox = view.get("building");
+    let csv: PushButton = view.get("csv");
     let chart = chart::LineChart::new(340);
     chart.set_empty_text(&tr("Chargement…"));
-    v.add_widget(&chart);
-    v.add_widget(&ui::dim(&tr("Coche ou décoche une ligne du tableau pour afficher ou masquer sa courbe.")));
-    let table = GridLayout::new();
-    table.set_horizontal_spacing(18);
-    table.set_vertical_spacing(6);
-    v.add_widget(&table);
-    b.add_widget(&card);
-
-    // Historique brut
-    let (raw_card, rv) = ui::panel("");
-    let rh = HBoxLayout::with_spacing(10);
-    let rt = VBoxLayout::with_spacing(2);
-    rt.add_widget(&Label::styled(&tr("Historique brut"), TextStyle::Heading));
-    rt.add_widget(&ui::dim(&tr("Chaque mesure et chaque consigne enregistrée")));
-    rt.set_hexpand(true);
-    rh.add_widget(&rt);
-    let raw_types = SegmentedControl::new(&[&tr("Mesures"), &tr("Consignes")]);
-    raw_types.set_current_index(Some(0));
-    rh.add_widget(&raw_types);
-    let raw_add = ui::button(StandardIcon::Add, &tr("Ajouter"), ButtonStyle::Tonal);
-    rh.add_widget(&raw_add);
-    rv.add_widget(&rh);
-    let raw = GridLayout::new();
-    raw.set_horizontal_spacing(24);
-    raw.set_vertical_spacing(4);
-    rv.add_widget(&raw);
-    let pager = HBoxLayout::with_spacing(8);
-    pager.set_halign(Align::Center);
-    let raw_prev = ui::icon_button(StandardIcon::ChevronLeft, &tr("Page précédente"));
-    let raw_pager = Label::new("");
-    let raw_next = ui::icon_button(StandardIcon::ChevronRight, &tr("Page suivante"));
-    pager.add_widget(&raw_prev);
-    pager.add_widget(&raw_pager);
-    pager.add_widget(&raw_next);
-    rv.add_widget(&pager);
-    b.add_widget(&raw_card);
+    view.fill("chart", &chart);
+    let table: GridLayout = view.get("table");
+    let more: PushButton = view.get("more");
+    let root: ScrollArea = view.get("root");
+    let eyebrow: Label = view.get("eyebrow");
 
     let me = Rc::new(Measurements {
         root,
+        eyebrow,
+        _view: view,
         title,
         stats,
         periods,
@@ -150,28 +96,22 @@ pub fn build() {
         building_ids: RefCell::new(Vec::new()),
         chart,
         table,
-        raw_types,
-        raw,
-        raw_pager,
-        raw_prev,
-        raw_next,
-        raw_add,
         hours: Cell::new(24),
         by_building: Cell::new(false),
         building_id: Cell::new(None),
         curves: RefCell::new(HashMap::new()),
         curves_key: RefCell::new(String::new()),
         hidden: RefCell::new(HashSet::new()),
+        asked: RefCell::new(HashSet::new()),
+        shown: Cell::new(ROWS),
+        more,
         sort: Cell::new((0, true)),
-        raw_page: Cell::new(0),
-        raw_type: Cell::new(0),
         loading: Cell::new(0),
     });
     PAGE.with(|p| *p.borrow_mut() = Some(me.clone()));
     refresh.clicked().connect(|_| {
         page().curves_key.borrow_mut().clear();
         app().reload_tree();
-        page().load_raw();
     });
     me.periods.current_index_changed().connect(|i| {
         let p = page();
@@ -191,32 +131,19 @@ pub fn build() {
         p.render();
     });
     csv.clicked().connect(|_| page().export_csv());
-    me.raw_types.current_index_changed().connect(|i| {
+    me.more.clicked().connect(|_| {
         let p = page();
-        p.raw_type.set(i.unwrap_or(0) as u8);
-        p.raw_page.set(0);
-        p.load_raw();
+        p.shown.set(p.shown.get() + ROWS);
+        p.ensure_curves();
+        p.render_table();
     });
-    me.raw_prev.clicked().connect(|_| {
-        let p = page();
-        p.raw_page.set(p.raw_page.get().saturating_sub(1));
-        p.load_raw();
-    });
-    me.raw_next.clicked().connect(|_| {
-        let p = page();
-        p.raw_page.set(p.raw_page.get() + 1);
-        p.load_raw();
-    });
-    me.raw_add.clicked().connect(|_| raw_dialog(None));
-    let _ = Any(raw_card.widget_id());
-    app().register("measurements", &tr("Températures"), &me.root.scroll, me.clone());
+    app().register("measurements", &tr("Températures"), &me.root, me.clone());
 }
 
 impl Page for Measurements {
     fn show(&self, _arg: Option<i64>) {
         self.curves_key.borrow_mut().clear();
         self.render();
-        self.load_raw();
     }
     fn refresh(&self) {
         self.render();
@@ -253,6 +180,7 @@ impl Measurements {
     fn render(&self) {
         let a = app();
         self.title.set_text(if a.home() { tr("Historique") } else { tr("Températures") });
+        self.eyebrow.set_text(if self.by_building.get() { tr("Tous les bâtiments") } else { tr("Toutes les salles") });
         let Some(tree) = a.tree() else { return };
         let ix = Index::new(&tree);
 
@@ -275,13 +203,14 @@ impl Measurements {
         }
 
         self.render_stats(&ix);
-        let rows = self.rows();
-        let key = format!("{}|{}|{:?}", self.hours.get(), self.by_building.get(), rows.iter().map(|r| r.node.id).collect::<Vec<_>>());
+        let key = format!("{}|{}|{:?}", self.hours.get(), self.by_building.get(), self.building_id.get());
         if *self.curves_key.borrow() != key {
-            *self.curves_key.borrow_mut() = key.clone();
+            *self.curves_key.borrow_mut() = key;
             self.curves.borrow_mut().clear();
-            self.load_curves(rows.iter().map(|r| r.node.id).collect(), key);
+            self.asked.borrow_mut().clear();
+            self.shown.set(ROWS);
         }
+        self.ensure_curves();
         self.render_chart();
         self.render_table();
     }
@@ -295,15 +224,17 @@ impl Measurements {
         let coldest = with.iter().min_by(|a, b| a.temperature.partial_cmp(&b.temperature).unwrap());
         let off = rooms.iter().filter(|r| RoomState::of(r.temperature, r.setpoint_value()).off_setpoint()).count();
         let tile = |col: i32, icon: StandardIcon, title: &str, value: String, note: String| {
+            // Case de chiffre (classes `panel stat` du style).
             let c = Card::new();
-            let v = VBoxLayout::with_spacing(4);
-            let h = HBoxLayout::with_spacing(6);
-            let i = Icon::sized(icon, 14);
-            i.set_tone(Tone::Dim);
-            h.add_widget(&i);
+            c.set_class("panel", true);
+            c.set_class("stat", true);
+            let v = VBoxLayout::new();
+            let h = HBoxLayout::new();
+            h.set_class("stat-label", true);
+            h.add_widget(&Icon::new(icon));
             h.add_widget(&ui::dim(title));
             v.add_widget(&h);
-            v.add_widget(&Label::styled(&value, TextStyle::Title));
+            v.add_widget(&ui::text(&value, "stat-value"));
             v.add_widget(&ui::dim(&note));
             c.set_layout(&v);
             self.stats.add_widget(&c, 0, col);
@@ -331,6 +262,56 @@ impl Measurements {
         (end - self.hours.get() * 3_600_000, end)
     }
 
+    /// Lignes dans l'ordre du tableau (avec leur rang de couleur).
+    fn sorted_rows(&self) -> Vec<(usize, Row)> {
+        let mut rows: Vec<(usize, Row)> = self.rows().into_iter().enumerate().collect();
+        let (col, asc) = self.sort.get();
+        let key = |r: &Row| -> Option<f64> {
+            let c = r.curve.as_deref().unwrap_or(&[]);
+            let st = chart::stats(c);
+            match col {
+                1 => r.node.temperature,
+                2 => r.node.setpoint_value(),
+                3 => st.as_ref().map(|s| s.min),
+                4 => st.as_ref().map(|s| s.max),
+                5 => st.as_ref().map(|s| s.average),
+                6 => chart::in_target(c, r.node.setpoint_value()),
+                _ => None,
+            }
+        };
+        rows.sort_by(|a, b| {
+            let o = if col == 0 {
+                format::cmp_names(&a.1.node.name(), &b.1.node.name())
+            } else {
+                key(&a.1).partial_cmp(&key(&b.1)).unwrap_or(std::cmp::Ordering::Equal)
+            };
+            if asc {
+                o
+            } else {
+                o.reverse()
+            }
+        });
+        rows
+    }
+
+    /// Lit les courbes des lignes affichées qui ne le sont pas encore.
+    fn ensure_curves(&self) {
+        let shown = self.shown.get();
+        let wanted: Vec<i64> = self
+            .sorted_rows()
+            .into_iter()
+            .take(shown)
+            .map(|(_, r)| r.node.id)
+            .filter(|id| !self.asked.borrow().contains(id))
+            .collect();
+        if wanted.is_empty() {
+            return;
+        }
+        self.asked.borrow_mut().extend(wanted.iter().copied());
+        let key = self.curves_key.borrow().clone();
+        self.load_curves(wanted, key);
+    }
+
     fn load_curves(&self, ids: Vec<i64>, key: String) {
         if ids.is_empty() {
             return;
@@ -342,6 +323,7 @@ impl Measurements {
         self.loading.set(n);
         for batch in ids.chunks(BATCH) {
             let batch = batch.to_vec();
+            let batch_ids = batch.clone();
             let key = key.clone();
             request(
                 move |a| {
@@ -370,7 +352,12 @@ impl Measurements {
                             p.render_chart();
                             p.render_table();
                         }
-                        Err(e) => app().error(&e),
+                        Err(e) => {
+                            for id in &batch_ids {
+                                p.asked.borrow_mut().remove(id);
+                            }
+                            app().error(&e)
+                        }
                     }
                 },
             );
@@ -379,11 +366,11 @@ impl Measurements {
 
     fn render_chart(&self) {
         let dark = theme::dark();
-        let rows = self.rows();
+        let rows: Vec<(usize, Row)> = self.sorted_rows().into_iter().take(self.shown.get()).collect();
         let hidden = self.hidden.borrow();
         let series: Vec<chart::Series> = rows
             .iter()
-            .enumerate()
+            .map(|(i, r)| (*i, r))
             .filter(|(_, r)| !hidden.contains(&r.node.id))
             .filter_map(|(i, r)| r.curve.as_ref().map(|c| chart::Series::line(&r.node.name(), chart::series_color(i, dark), c.clone())))
             .filter(|s| !s.points.is_empty())
@@ -397,33 +384,13 @@ impl Measurements {
         let dark = theme::dark();
         let t = &self.table;
         t.clear();
-        let mut rows: Vec<(usize, Row)> = self.rows().into_iter().enumerate().collect();
+        let all = self.sorted_rows();
+        let total = all.len();
+        let shown = self.shown.get().min(total);
+        let rows: Vec<(usize, Row)> = all.into_iter().take(shown).collect();
         let (col, asc) = self.sort.get();
-        let key = |r: &Row| -> Option<f64> {
-            let c = r.curve.as_deref().unwrap_or(&[]);
-            let st = chart::stats(c);
-            match col {
-                1 => r.node.temperature,
-                2 => r.node.setpoint_value(),
-                3 => st.as_ref().map(|s| s.min),
-                4 => st.as_ref().map(|s| s.max),
-                5 => st.as_ref().map(|s| s.average),
-                6 => chart::in_target(c, r.node.setpoint_value()),
-                _ => None,
-            }
-        };
-        rows.sort_by(|a, b| {
-            let o = if col == 0 {
-                format::cmp_names(&a.1.node.name(), &b.1.node.name())
-            } else {
-                key(&a.1).partial_cmp(&key(&b.1)).unwrap_or(std::cmp::Ordering::Equal)
-            };
-            if asc {
-                o
-            } else {
-                o.reverse()
-            }
-        });
+        self.more.set_visible(total > shown);
+        self.more.set_text(tr2("Afficher plus ({0} sur {1})", shown, total));
         let heads = [
             if self.by_building.get() { tr("Bâtiment") } else { tr("Salle") },
             tr("Actuelle"),
@@ -518,153 +485,4 @@ impl Measurements {
             }
         });
     }
-
-    // ── Historique brut ─────────────────────────────────────────────────
-
-    fn raw_kind(&self) -> &'static str {
-        if self.raw_type.get() == 0 {
-            "measurement"
-        } else {
-            "setpoint"
-        }
-    }
-
-    fn load_raw(&self) {
-        let admin = app().session().map(|s| s.admin()).unwrap_or(false);
-        self.raw_add.set_visible(admin);
-        let kind = self.raw_kind();
-        let offset = self.raw_page.get() * RAW_PAGE;
-        request(
-            move |a| {
-                a.get_counted::<Vec<Temperature>>(
-                    &format!("/temperatures/type/{kind}"),
-                    &[("limit", RAW_PAGE.to_string()), ("offset", offset.to_string())],
-                )
-            },
-            move |r| {
-                let p = page();
-                let g = &p.raw;
-                g.clear();
-                g.add_widget(&Label::styled(&tr("Type"), TextStyle::Strong), 0, 0);
-                g.add_widget(&Label::styled(&tr("Valeur"), TextStyle::Strong), 0, 1);
-                g.add_widget(&Label::styled(&tr("Date"), TextStyle::Strong), 0, 2);
-                if admin {
-                    g.add_widget(&Label::styled(&tr("Actions"), TextStyle::Strong), 0, 3);
-                }
-                match r {
-                    Ok((list, total)) => {
-                        let mut list = list;
-                        // Un ancien serveur renvoie tout : la page est découpée ici.
-                        if total.is_none() && list.len() > RAW_PAGE {
-                            list = list.into_iter().skip(offset).take(RAW_PAGE).collect();
-                        }
-                        if list.is_empty() {
-                            g.add_widget(&ui::dim(&tr("Aucune température")), 1, 0);
-                        }
-                        let kind_label = if p.raw_type.get() == 0 { tr("Mesure") } else { tr("Consigne") };
-                        for (i, t) in list.iter().enumerate() {
-                            let y = i as i32 + 1;
-                            g.add_widget(&Badge::new(&kind_label, if p.raw_type.get() == 0 { Tone::Neutral } else { Tone::Accent }), y, 0);
-                            g.add_widget(&Label::styled(&format::with_symbol(t.value), TextStyle::Body), y, 1);
-                            let date = t.date.as_ref().and_then(format::parse);
-                            g.add_widget(&Label::new(&format::full(date)), y, 2);
-                            if admin {
-                                let h = HBoxLayout::with_spacing(4);
-                                let e = ui::icon_button(StandardIcon::Edit, &tr("Modifier"));
-                                let tt = t.clone();
-                                e.clicked().connect(move |_| raw_dialog(Some(tt.clone())));
-                                let d = ui::icon_button(StandardIcon::Delete, &tr("Supprimer"));
-                                let id = t.id;
-                                d.clicked().connect(move |_| {
-                                    let Some(id) = id else { return };
-                                    ui::confirm(&tr("Supprimer cette température ?"), &tr("Elle disparaît de l'historique."), &tr("Supprimer"), true, move || {
-                                        call(
-                                            move |a| a.delete::<serde_json::Value>(&format!("/temperatures/{id}")),
-                                            |_| {
-                                                app().toast(&tr("Température supprimée"), Tone::Neutral);
-                                                page().load_raw();
-                                            },
-                                        )
-                                    });
-                                });
-                                h.add_widget(&e);
-                                h.add_widget(&d);
-                                g.add_widget(&h, y, 3);
-                            }
-                        }
-                        let page_n = p.raw_page.get();
-                        let pages = total.map(|t| (t as usize).div_ceil(RAW_PAGE).max(1));
-                        p.raw_pager.set_text(match pages {
-                            Some(n) => format!("{} / {}", page_n + 1, n),
-                            None => format!("{}", page_n + 1),
-                        });
-                        p.raw_prev.set_enabled(page_n > 0);
-                        p.raw_next.set_enabled(pages.map(|n| page_n + 1 < n).unwrap_or(list.len() == RAW_PAGE));
-                    }
-                    Err(e) => {
-                        g.add_widget(&ui::dim(&e.message), 1, 0);
-                    }
-                }
-            },
-        );
-    }
-}
-
-/// Ajouter ou modifier une température de l'historique brut.
-fn raw_dialog(edit: Option<Temperature>) {
-    let a = app();
-    let d = Dialog::new(&a.win, &tr("Température"));
-    d.set_width(420);
-    let v = VBoxLayout::with_spacing(12);
-    let kind = SegmentedControl::new(&[&tr("Mesure"), &tr("Consigne")]);
-    kind.set_current_index(Some(page().raw_type.get() as usize));
-    kind.set_enabled(edit.is_none());
-    v.add_widget(&ui::field(&tr("Type"), &kind, ""));
-    let value = NumberField::new(-40.0, 120.0, 0.1);
-    value.set_digits(1);
-    value.set_value(edit.as_ref().and_then(|t| t.value).map(format::for_input).unwrap_or(format::for_input(20.0)));
-    v.add_widget(&ui::field(&tr2("{0} ({1})", tr("Valeur"), format::symbol()), &value, ""));
-    let date = DatePicker::new();
-    let when = edit.as_ref().and_then(|t| t.date.as_ref()).and_then(format::parse).unwrap_or_else(Local::now);
-    use chrono::{Datelike, Timelike};
-    date.set_date(Some((when.year(), when.month(), when.day())));
-    let time = LineEdit::new();
-    time.set_text(format!("{:02}:{:02}", when.hour(), when.minute()));
-    let row = HBoxLayout::with_spacing(8);
-    row.add_widget(&date);
-    row.add_widget(&time);
-    v.add_widget(&ui::field(&tr("Date"), &row, ""));
-    d.set_content(&v);
-    d.add_button("save", &tr("Enregistrer"), ButtonRole::Default);
-    d.add_button("cancel", &tr("Annuler"), ButtonRole::Cancel);
-    let dd = d.clone();
-    d.rejected().connect(move |_| dd.close());
-    let dd = d.clone();
-    d.response().connect(move |r| {
-        if r != "save" {
-            dd.close();
-            return;
-        }
-        let Some((y, m, dday)) = date.date() else { return };
-        let hm: Vec<u32> = time.text().split(':').filter_map(|x| x.trim().parse().ok()).collect();
-        let (h, mi) = (hm.first().copied().unwrap_or(0).min(23), hm.get(1).copied().unwrap_or(0).min(59));
-        let Some(dt) = Local.with_ymd_and_hms(y, m, dday, h, mi, 0).single() else { return };
-        let celsius = format::input_to_celsius(value.value());
-        let body = serde_json::json!({ "value": celsius, "date": format::instant(dt) });
-        let ty = if kind.current_index() == Some(1) { "setpoint" } else { "measurement" };
-        let id = edit.as_ref().and_then(|t| t.id);
-        dd.close();
-        call(
-            move |a| match id {
-                Some(id) => a.put::<_, serde_json::Value>(&format!("/temperatures/{id}"), &body),
-                None => a.post::<_, serde_json::Value>(&format!("/temperatures/type/{ty}"), &body),
-            },
-            |_| {
-                app().toast(&tr("Température enregistrée"), Tone::Success);
-                page().load_raw();
-            },
-        );
-    });
-    d.show();
-    let _ = model::kind_rank(RoomKind::Room);
 }

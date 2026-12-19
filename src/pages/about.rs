@@ -7,56 +7,55 @@ use std::rc::Rc;
 
 use nativeui::prelude::*;
 
-use crate::api::{self, models::UpdatesState, GhRelease};
-use crate::app::{app, request, spawn, Page};
+use crate::api::models::UpdatesState;
+use crate::app::{app, request, Page};
 use crate::i18n::{tr, tr1};
 use crate::ui;
 
 pub struct About {
-    root: ui::PageRoot,
+    root: ScrollArea,
+    /// La vue garde ses widgets nommés (et le rechargement à chaud).
+    _view: View,
     versions: VBoxLayout,
-    client_update: VBoxLayout,
+    /// Lignes de la mise à jour du client (refaites à chaque changement d'état).
+    client_update: RefCell<Option<VBoxLayout>>,
     server: RefCell<Option<Result<UpdatesState, ()>>>,
 }
 
 thread_local! {
     static PAGE: RefCell<Option<Rc<About>>> = const { RefCell::new(None) };
-    /// Dernière vérification des versions du client (une par lancement).
-    static RELEASES: RefCell<Option<Result<Vec<GhRelease>, String>>> = const { RefCell::new(None) };
 }
 
 fn page() -> Rc<About> {
     PAGE.with(|p| p.borrow().clone().unwrap())
 }
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+const VERSION: &str = env!("THERMOBOX_VERSION");
 
-/// Ligne de liste : icône, titre, détail, valeur à droite ; lien éventuel.
+/// Ligne de liste (classe `list-row` du style) : icône, titre, détail,
+/// valeur à droite ; lien éventuel.
 fn list_row(icon: Option<StandardIcon>, title: &str, detail: &str, value: Option<&str>, url: Option<&str>) -> HBoxLayout {
-    let r = HBoxLayout::with_spacing(12);
+    let r = HBoxLayout::new();
+    r.set_class("list-row", true);
     if let Some(i) = icon {
-        let ic = Icon::sized(i, 20);
-        ic.set_tone(Tone::Accent);
-        ic.set_valign(Align::Center);
-        r.add_widget(&ic);
+        r.add_widget(&Icon::new(i));
     }
-    let t = VBoxLayout::with_spacing(2);
-    t.add_widget(&Label::styled(title, TextStyle::Strong));
+    let t = VBoxLayout::new();
+    let tl = Label::new(title);
+    tl.set_class("row-title", true);
+    t.add_widget(&tl);
     if !detail.is_empty() {
-        t.add_widget(&ui::dim(detail));
+        let d = Label::new(detail);
+        d.set_class("dim", true);
+        t.add_widget(&d);
     }
-    t.set_hexpand(true);
-    t.set_valign(Align::Center);
     r.add_widget(&t);
     if let Some(v) = value {
-        let b = Badge::new(v, Tone::Neutral);
-        b.set_valign(Align::Center);
-        r.add_widget(&b);
+        r.add_widget(&Badge::new(v, Tone::Neutral));
     }
     if let Some(u) = url {
         let ext = Icon::new(StandardIcon::External);
-        ext.set_tone(Tone::Dim);
-        ext.set_valign(Align::Center);
+        ext.set_class("go", true);
         r.add_widget(&ext);
         let u = u.to_string();
         r.set_tool_tip(&u);
@@ -69,73 +68,33 @@ fn list_row(icon: Option<StandardIcon>, title: &str, detail: &str, value: Option
     r
 }
 
-fn group(title: &str) -> (Any, VBoxLayout) {
-    ui::panel(title)
-}
-
-use crate::app::Any;
-
 pub fn build() {
-    let root = ui::page_root(720);
-    let b = &root.body;
-    let eyebrow = Label::styled("Thermobox", TextStyle::Caption);
-    eyebrow.set_tone(Tone::Accent);
-    b.add_widget(&eyebrow);
-    b.add_widget(&Label::styled(&tr("À propos"), TextStyle::LargeTitle));
-
-    // Marque : logo, nom, devise.
-    let mark = HBoxLayout::with_spacing(16);
-    let logo = ImageView::new();
-    logo.set_minimum_size(64, 64);
+    let view = crate::views::view(nativeui::include_ui!("ui/views/about.nuiv"));
+    let logo: ImageView = view.get("logo");
     if let Some((w, h, px)) = ui::decode(include_bytes!("../../assets/logo.png"), 128) {
         logo.set_rgba(w, h, px);
     }
-    logo.set_valign(Align::Center);
-    mark.add_widget(&logo);
-    let mt = VBoxLayout::with_spacing(4);
-    mt.add_widget(&Label::styled("Thermobox", TextStyle::Title));
-    mt.add_widget(&ui::dim(&tr("La température de chaque salle, en un coup d'œil.")));
-    let pill = Badge::new(VERSION, Tone::Accent);
-    pill.set_tone(Tone::Accent);
-    pill.set_halign(Align::Start);
-    mt.add_widget(&pill);
-    mt.set_valign(Align::Center);
-    mark.add_widget(&mt);
-    b.add_widget(&mark);
-
-    let (versions_card, versions) = group(&tr("Versions"));
-    b.add_widget(&versions_card);
-    let client_update = VBoxLayout::with_spacing(12);
+    view.get::<Badge>("version").set_text(VERSION);
 
     // Dépôts.
-    let (card, v) = group(&tr("Code source"));
-    v.add_widget(&list_row(
-        Some(StandardIcon::Server),
-        "ThermoBox",
-        &tr("Serveur REST, base de données et boîtiers"),
-        None,
-        Some("https://github.com/IbraxTheKing/ThermoBox"),
-    ));
-    v.add_widget(&Separator::new());
-    v.add_widget(&list_row(
-        Some(StandardIcon::Code),
-        "Thermobox-Ng-Client",
-        &tr("Le client : web, PWA, iOS, Android, Windows, macOS et Linux"),
-        None,
-        Some("https://github.com/IbraxTheKing/Thermobox-Ng-Client"),
-    ));
-    v.add_widget(&Separator::new());
-    v.add_widget(&list_row(
-        Some(StandardIcon::Grid),
-        "NativeUI",
-        &tr("Les contrôles natifs de chaque système (WinUI 3, GTK 4, AppKit)"),
-        None,
-        Some("https://github.com/IbraxTheKing/nativeui"),
-    ));
-    b.add_widget(&card);
+    let repos: VBoxLayout = view.get("repos");
+    for (i, (icon, name, detail, url)) in [
+        (StandardIcon::Server, "ThermoBox", tr("Serveur REST, base de données et boîtiers"), "https://github.com/IbraxTheKing/ThermoBox"),
+        (StandardIcon::Code, "Thermobox-Client", tr("Ce client natif : Windows, macOS et Linux"), "https://github.com/IbraxTheKing/Thermobox-Client"),
+        (StandardIcon::Code, "Thermobox-Ng-Client", tr("Le client : web, PWA, iOS, Android, Windows, macOS et Linux"), "https://github.com/IbraxTheKing/Thermobox-Ng-Client"),
+        (StandardIcon::Grid, "NativeUI", tr("Les contrôles natifs de chaque système (WinUI 3, GTK 4, AppKit)"), "https://github.com/IbraxTheKing/nativeui"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if i > 0 {
+            repos.add_widget(&Separator::new());
+        }
+        repos.add_widget(&list_row(Some(icon), name, &detail, None, Some(url)));
+    }
 
     // Crédits.
-    let (card, v) = group(&tr("Crédits"));
+    let credits: VBoxLayout = view.get("credits");
     let me_row = HBoxLayout::with_spacing(12);
     let av = ui::avatar("i", 36, crate::theme::accent_shown());
     av.set_valign(Align::Center);
@@ -143,7 +102,7 @@ pub fn build() {
     let who = list_row(None, &tr("ib · IbraxTheKing"), &tr("Conception et développement de ThermoBox"), None, Some("https://github.com/IbraxTheKing"));
     who.set_hexpand(true);
     me_row.add_widget(&who);
-    v.add_widget(&me_row);
+    credits.add_widget(&me_row);
     let libs: [(&str, String, &str); 9] = [
         ("NativeUI", tr("interface native multiplateforme"), "https://github.com/IbraxTheKing/nativeui"),
         ("WinUI 3 · Windows App SDK", tr("application Windows"), "https://learn.microsoft.com/windows/apps/winui/winui3/"),
@@ -156,28 +115,31 @@ pub fn build() {
         ("Kotlin, Jersey, Jetty, Jackson", tr("serveur REST"), "https://github.com/IbraxTheKing/ThermoBox"),
     ];
     for (name, role, url) in libs.iter() {
-        v.add_widget(&Separator::new());
-        v.add_widget(&list_row(None, name, role, None, Some(url)));
+        credits.add_widget(&Separator::new());
+        credits.add_widget(&list_row(None, name, role, None, Some(url)));
     }
-    b.add_widget(&card);
-    b.add_widget(&ui::dim(&tr("ThermoBox est distribué sous licence MIT. © 2026 ib.")));
-    b.add_stretch();
 
-    let me = Rc::new(About { root, versions, client_update, server: RefCell::new(None) });
+    let me = Rc::new(About {
+        root: view.get("root"),
+        versions: view.get("versions"),
+        client_update: RefCell::new(None),
+        server: RefCell::new(None),
+        _view: view,
+    });
     PAGE.with(|p| *p.borrow_mut() = Some(me.clone()));
-    app().register("about", &tr("À propos"), &me.root.scroll, me.clone());
+    crate::update::on_change(|| {
+        if let Some(b) = page().client_update.borrow().as_ref() {
+            crate::pages::updates::fill(b);
+        }
+    });
+    app().register("about", &tr("À propos"), &me.root, me.clone());
 }
 
 impl Page for About {
     fn show(&self, _arg: Option<i64>) {
         self.render_versions();
-        // Versions du client publiées sur GitHub : une fois par lancement.
-        if RELEASES.with(|r| r.borrow().is_none()) {
-            spawn(api::client_releases, |r| {
-                RELEASES.with(|x| *x.borrow_mut() = Some(r));
-                page().render_versions();
-            });
-        }
+        // Versions du client publiées sur GitHub (au plus une lecture par heure).
+        crate::update::check(false);
         if app().session().is_some() {
             request(
                 |a| a.get::<UpdatesState>("/updates", &[]),
@@ -208,39 +170,12 @@ impl About {
             None,
         ));
         // Mise à jour du client.
-        let latest = RELEASES.with(|r| r.borrow().clone());
-        match latest {
-            Some(Ok(list)) => {
-                let newest = list
-                    .iter()
-                    .filter(|r| !r.draft && !r.prerelease)
-                    .max_by(|x, y| api::version_key(&x.tag_name).cmp(&api::version_key(&y.tag_name)));
-                v.add_widget(&Separator::new());
-                match newest {
-                    Some(r) if api::version_key(&r.tag_name) > api::version_key(VERSION) => {
-                        v.add_widget(&list_row(
-                            Some(StandardIcon::CloudDownload),
-                            &tr("Nouvelle version du client"),
-                            r.name.as_deref().unwrap_or(&r.tag_name),
-                            Some(&r.tag_name),
-                            Some(&r.html_url),
-                        ));
-                    }
-                    _ => v.add_widget(&list_row(
-                        Some(StandardIcon::Check),
-                        &tr("Client à jour"),
-                        &tr("Aucune version plus récente sur GitHub"),
-                        None,
-                        None,
-                    )),
-                }
-            }
-            Some(Err(e)) => {
-                v.add_widget(&Separator::new());
-                v.add_widget(&list_row(Some(StandardIcon::Warning), &tr("Versions du client"), &e, None, None));
-            }
-            None => {}
-        }
+        v.add_widget(&Separator::new());
+        let box_ = VBoxLayout::with_spacing(8);
+        box_.set_class("list-row", true);
+        crate::pages::updates::fill(&box_);
+        v.add_widget(&box_);
+        *self.client_update.borrow_mut() = Some(box_);
         // Serveur.
         if let Some(s) = a.session() {
             v.add_widget(&Separator::new());
@@ -255,6 +190,5 @@ impl About {
             };
             v.add_widget(&list_row(Some(StandardIcon::Server), &tr("Serveur REST"), &detail, Some(&value), None));
         }
-        let _ = &self.client_update;
     }
 }

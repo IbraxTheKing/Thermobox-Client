@@ -1,0 +1,12 @@
+<!-- Préférences : onglets (comme le client Tauri), puis les sections. -->
+<ScrollArea id="root" class="page">
+  <VBox>
+    <VBox class="page-body narrow" max-width="760">
+      <Label class="eyebrow">Mon expérience</Label>
+      <Label class="page-title">Préférences</Label>
+      <Segmented id="tabs" class="page-tabs" items="Tout;Apparence;Utilitaire;Notifications;Divers" selected="0"/>
+      <VBox id="body" spacing="16"/>
+      <Spacer/>
+    </VBox>
+  </VBox>
+</ScrollArea>

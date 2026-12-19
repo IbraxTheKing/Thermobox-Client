@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=ThermoBox
+GenericName=Suivi des températures
+GenericName[en]=Temperature monitoring
+Comment=Températures par bâtiment, étage et salle
+Comment[en]=Temperatures per building, floor and room
+Exec=thermobox
+Icon=fr.ibrax.thermobox
+Terminal=false
+Categories=Utility;Monitor;
+StartupWMClass=fr.ibrax.thermobox

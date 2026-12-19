@@ -91,6 +91,7 @@ pub struct LineChart {
 impl LineChart {
     pub fn new(height: i32) -> Self {
         let canvas = Canvas::new();
+        canvas.set_cursor(CursorShape::Default);
         canvas.set_minimum_size(200, height);
         canvas.set_hexpand(true);
         let state = Rc::new(RefCell::new(State {

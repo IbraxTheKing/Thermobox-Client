@@ -26,7 +26,8 @@ const AUDIT_PAGE: usize = 30;
 const METRICS_KEPT: usize = 100;
 
 pub struct Server {
-    root: ui::PageRoot,
+    root: ScrollArea,
+    _view: View,
     logo: ImageView,
     title: Label,
     tabs: SegmentedControl,
@@ -57,28 +58,15 @@ pub fn open_tab(t: &str) {
 }
 
 pub fn build() {
-    let root = ui::page_root(-1);
-    let b = &root.body;
-    let eyebrow = Label::styled(&tr("Administration"), TextStyle::Caption);
-    eyebrow.set_tone(Tone::Accent);
-    b.add_widget(&eyebrow);
-    let head = HBoxLayout::with_spacing(12);
-    let logo = ImageView::new();
-    logo.set_minimum_size(36, 36);
-    logo.set_valign(Align::Center);
-    head.add_widget(&logo);
-    let title = Label::styled(&tr("Serveur"), TextStyle::LargeTitle);
-    head.add_widget(&title);
-    b.add_widget(&head);
-    let tabs = SegmentedControl::new(&[&tr("Réglages"), &tr("Mises à jour"), &tr("Journal"), &tr("Ressources")]);
-    tabs.set_current_index(Some(0));
-    tabs.set_halign(Align::Start);
-    b.add_widget(&tabs);
-    let body = VBoxLayout::with_spacing(16);
-    b.add_widget(&body);
-    b.add_stretch();
+    let view = crate::views::view(nativeui::include_ui!("ui/views/server.nuiv"));
+    let root: ScrollArea = view.get("root");
+    let logo: ImageView = view.get("logo");
+    let title: Label = view.get("title");
+    let tabs: SegmentedControl = view.get("tabs");
+    let body: VBoxLayout = view.get("body");
     let me = Rc::new(Server {
         root,
+        _view: view,
         logo,
         title,
         tabs,
@@ -105,7 +93,7 @@ pub fn build() {
             page().poll_metrics();
         }
     });
-    app().register("server", &tr("Serveur"), &me.root.scroll, me.clone());
+    app().register("server", &tr("Serveur"), &me.root, me.clone());
 }
 
 impl Page for Server {
@@ -207,6 +195,7 @@ impl Server {
         let lrow = HBoxLayout::with_spacing(10);
         let logo = ImageView::new();
         logo.set_minimum_size(48, 48);
+        logo.set_max_width(48);
         let lv = logo.clone();
         ui::server_logo(&base, 48, move |img| lv.set_rgba(img.0, img.1, img.2.clone()));
         lrow.add_widget(&logo);
@@ -682,7 +671,12 @@ fn render_updates_into(host: &VBoxLayout, u: &UpdatesState) {
     v.add_widget(&head);
     if let Some(notes) = u.installed_notes.as_ref().filter(|n| !n.is_empty()) {
         let e = Expander::new(&tr("Notes de cette version"));
-        e.set_widget(&ui::wrap(notes));
+        {
+            // Notes de version en Markdown (titres, listes, code, liens).
+            let md = Markdown::new();
+            md.set_markdown(notes);
+            e.set_widget(&md);
+        }
         v.add_widget(&e);
     }
     host.add_widget(&card);
@@ -798,7 +792,12 @@ fn version_card(ver: &AvailableVersion) -> Any {
     }
     if !ver.notes.is_empty() {
         let e = Expander::new(&tr("Notes de version"));
-        e.set_widget(&ui::wrap(&ver.notes));
+        {
+            // Notes de version en Markdown (titres, listes, code, liens).
+            let md = Markdown::new();
+            md.set_markdown(&ver.notes);
+            e.set_widget(&md);
+        }
         v.add_widget(&e);
     }
     card

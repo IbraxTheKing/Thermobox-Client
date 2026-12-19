@@ -68,7 +68,7 @@ fn agent() -> &'static ureq::Agent {
             .timeout(Duration::from_secs(120))
             // Une redirection vers un autre hôte y porterait le jeton.
             .redirects(0)
-            .user_agent(concat!("ThermoBox-Native/", env!("CARGO_PKG_VERSION")));
+            .user_agent(concat!("ThermoBox-Native/", env!("THERMOBOX_VERSION")));
         if let Ok(cfg) = tls::config() {
             b = b.tls_config(cfg);
         }
@@ -264,36 +264,4 @@ pub fn server_info(base: &str) -> ApiResult<models::ServerInfo> {
 /// Logo du serveur (26.12), en octets.
 pub fn server_logo(base: &str, size: u32) -> ApiResult<Vec<u8>> {
     Api::new(base, None).get_bytes("/server/logo", &[("size", size.to_string())])
-}
-
-/// Version publiée du client sur GitHub (Releases).
-#[derive(Clone, Debug, serde::Deserialize)]
-pub struct GhRelease {
-    pub tag_name: String,
-    #[serde(default)]
-    pub name: Option<String>,
-    pub html_url: String,
-    #[serde(default)]
-    pub prerelease: bool,
-    #[serde(default)]
-    pub draft: bool,
-}
-
-/// Dernières versions publiées du client (`Thermobox-Ng-Client`).
-pub fn client_releases() -> Result<Vec<GhRelease>, String> {
-    agent()
-        .get("https://api.github.com/repos/IbraxTheKing/Thermobox-Ng-Client/releases?per_page=20")
-        .set("Accept", "application/vnd.github+json")
-        .call()
-        .map_err(|e| e.to_string())?
-        .into_json::<Vec<GhRelease>>()
-        .map_err(|e| e.to_string())
-}
-
-/// « v26.12.1 » → (26, 12, 1) pour comparer les versions.
-pub fn version_key(tag: &str) -> Vec<u32> {
-    tag.trim_start_matches(['v', 'V'])
-        .split(['.', '-'])
-        .map_while(|p| p.parse().ok())
-        .collect()
 }
