@@ -1,0 +1,65 @@
+<!-- Connexion : la marque, les comptes enregistrés, le formulaire. -->
+<ScrollArea id="root" class="page">
+  <VBox>
+    <VBox class="page-body">
+      <VBox id="col" class="auth-column" max-width="440">
+        <VBox class="brand">
+          <Image id="logo" min-width="72" min-height="72" max-width="72"/>
+          <Label class="brand-name">Thermobox</Label>
+          <Label class="dim">La température de chaque salle, en un coup d'œil.</Label>
+        </VBox>
+        <InfoBar id="notice" closable="false" visible="false"/>
+
+        <Card id="accounts-card" class="panel">
+          <VBox>
+            <Label class="panel-title">Comptes enregistrés</Label>
+            <VBox id="accounts" spacing="4"/>
+          </VBox>
+        </Card>
+
+        <Card class="panel">
+          <VBox>
+            <Label id="form-title" class="panel-title">Connexion</Label>
+            <HBox id="chosen" spacing="10">
+              <VBox h-expand="true">
+                <Label id="chosen-name" text-style="strong"/>
+                <Label id="chosen-server" class="dim"/>
+              </VBox>
+              <Button id="other" button-style="link">Autre compte</Button>
+            </HBox>
+            <VBox id="server-field" class="field">
+              <Label class="field-title">Serveur ThermoBox</Label>
+              <LineEdit id="server" placeholder="thermobox.mon-organisation.fr"/>
+              <Label class="dim">L'adresse donnée par ton administrateur, avec le port s'il y en a un.</Label>
+              <HBox id="typed" spacing="8" visible="false">
+                <Image id="typed-logo" min-width="20" min-height="20" max-width="20"/>
+                <Label id="typed-name" text-style="strong"/>
+              </HBox>
+            </VBox>
+            <VBox id="user-field" class="field">
+              <Label class="field-title">Nom d'utilisateur</Label>
+              <LineEdit id="username"/>
+            </VBox>
+            <VBox class="field">
+              <Label class="field-title">Mot de passe</Label>
+              <PasswordField id="password"/>
+            </VBox>
+            <InfoBar id="error" closable="false" visible="false"/>
+            <Button id="submit" icon="sign-out" button-style="accent" h-expand="true">Se connecter</Button>
+            <HBox class="actions">
+              <Button id="register" button-style="link">Créer un compte</Button>
+              <Button id="back-to" icon="back" button-style="link"/>
+              <Spacer/>
+            </HBox>
+          </VBox>
+        </Card>
+
+        <HBox class="auth-corner">
+          <Button id="settings" icon="settings" button-style="flat" tooltip="Paramètres de cet appareil : thème, couleurs, unité">Paramètres</Button>
+          <Button id="about" icon="info" button-style="flat">À propos</Button>
+        </HBox>
+        <Label id="version" class="dim centered"/>
+      </VBox>
+    </VBox>
+  </VBox>
+</ScrollArea>
