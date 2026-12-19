@@ -69,6 +69,9 @@ les Préférences : « Installer et redémarrer » télécharge le fichier, le v
 l'installe (installateur silencieux, `.app` remplacé, exécutable remplacé ou
 `.deb` via `pkexec`) et relance ThermoBox.
 
+NativeUI est un dépôt privé : la CI le lit avec le secret `NATIVEUI_TOKEN`
+(jeton *fine-grained* avec *Contents : Read-only* sur `IbraxTheKing/nativeui`).
+
 Signature des mises à jour (recommandé) : une clé Ed25519.
 
 ```sh
