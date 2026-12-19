@@ -23,8 +23,16 @@ pub fn page_root(max_width: i32) -> PageRoot {
     body.set_contents_margins(24, 16, 24, 32);
     if max_width > 0 {
         body.set_max_width(max_width);
+        // La colonne de lecture centrée dans une boîte pleine largeur : posée
+        // directement dans la zone défilante, WinUI la centrait sur une
+        // largeur fausse (contenu décalé à droite et coupé).
+        let outer = VBoxLayout::with_spacing(0);
+        outer.set_hexpand(true);
+        outer.add_widget(&body);
+        scroll.set_widget(&outer);
+    } else {
+        scroll.set_widget(&body);
     }
-    scroll.set_widget(&body);
     PageRoot { scroll, body }
 }
 
@@ -337,6 +345,44 @@ pub fn room_photo(id: i64, version: i64, w: u32, h: u32, done: impl FnOnce(Rc<(u
     );
 }
 
+/// Photo d'une salle pour une carte : recadrée, en noir et blanc (cases du
+/// panneau) ou un peu désaturée (tuiles), comme le client Tauri.
+pub fn room_photo_styled(id: i64, version: i64, w: u32, h: u32, gray: bool, done: impl FnOnce(Rc<(u32, u32, Vec<u8>)>) + 'static) {
+    let key = format!("room:{id}:{version}:{w}x{h}:{}", if gray { "g" } else { "s" });
+    if let Some(img) = cached_image(&key) {
+        done(img);
+        return;
+    }
+    crate::app::request(
+        move |a| {
+            a.get_bytes(&format!("/rooms/{id}/image"), &[("v", version.to_string())]).map(|b| {
+                decode_cover(&b, w, h).map(|(w, h, mut px)| {
+                    for p in px.chunks_exact_mut(4) {
+                        let (r, g, b) = (p[0] as f32, p[1] as f32, p[2] as f32);
+                        let l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                        let k = if gray { 0.0 } else { 0.85 };
+                        // Noir et blanc : contraste 0,9, luminosité 1,05.
+                        let f = |c: f32| {
+                            let v = l + (c - l) * k;
+                            let v = if gray { ((v - 128.0) * 0.9 + 128.0) * 1.05 } else { v };
+                            v.clamp(0.0, 255.0) as u8
+                        };
+                        p[0] = f(r);
+                        p[1] = f(g);
+                        p[2] = f(b);
+                    }
+                    (w, h, px)
+                })
+            })
+        },
+        move |r| {
+            if let Ok(Some(img)) = r {
+                done(cache_image(&key, img));
+            }
+        },
+    );
+}
+
 /// Logo d'un serveur.
 pub fn server_logo(base: &str, size: u32, done: impl FnOnce(Rc<(u32, u32, Vec<u8>)>) + 'static) {
     let key = format!("logo:{base}:{size}");
@@ -365,6 +411,7 @@ pub fn image_view(img: &(u32, u32, Vec<u8>), w: i32, h: i32) -> ImageView {
 /// Avatar rond avec une initiale (dessiné).
 pub fn avatar(text: &str, size: i32, color: Color) -> Canvas {
     let c = Canvas::new();
+    c.set_cursor(CursorShape::Default);
     c.set_minimum_size(size, size);
     c.set_hexpand(false);
     c.set_vexpand(false);

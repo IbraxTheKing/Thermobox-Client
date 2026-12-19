@@ -65,6 +65,7 @@ pub fn build() {
     let head = HBoxLayout::with_spacing(12);
     let logo = ImageView::new();
     logo.set_minimum_size(36, 36);
+    logo.set_max_width(36);
     logo.set_valign(Align::Center);
     head.add_widget(&logo);
     let title = Label::styled(&tr("Serveur"), TextStyle::LargeTitle);
@@ -207,6 +208,7 @@ impl Server {
         let lrow = HBoxLayout::with_spacing(10);
         let logo = ImageView::new();
         logo.set_minimum_size(48, 48);
+        logo.set_max_width(48);
         let lv = logo.clone();
         ui::server_logo(&base, 48, move |img| lv.set_rgba(img.0, img.1, img.2.clone()));
         lrow.add_widget(&logo);

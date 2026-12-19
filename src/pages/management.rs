@@ -428,7 +428,7 @@ impl Management {
             link.clicked().connect(move |_| app().open_room(id));
             col.add_widget(&link);
             let mut sub = n.kind.label();
-            let mut path: Vec<String> = ix.ancestors(n.id).iter().map(|a| a.name()).collect();
+            let path: Vec<String> = ix.ancestors(n.id).iter().map(|a| a.name()).collect();
             if !path.is_empty() {
                 sub.push_str(" · ");
                 sub.push_str(&path.join(" › "));

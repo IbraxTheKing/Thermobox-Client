@@ -127,6 +127,7 @@ impl Dashboard {
         greeting.set_tone(Tone::Accent);
         let under = ui::dim("");
         let sentence = RichText::new();
+        sentence.set_selectable(false);
         sentence.set_text_style(TextStyle::Lead);
         sentence.set_max_width(440);
         sentence.set_halign(Align::Start);
@@ -903,7 +904,8 @@ impl Dashboard {
 impl Page for Dashboard {
     fn show(&self, _arg: Option<i64>) {
         self.shown.set(true);
-        self.animate_next.set(true);
+        // La transition de page suffit : pas d'entrée carte par carte en plus.
+        self.animate_next.set(false);
         self.layout_key.borrow_mut().clear();
         self.render();
         self.update_notice();
@@ -1105,11 +1107,6 @@ fn card_width(panel: bool) -> i32 {
     ((if panel { 150.0 } else { 250.0 }) * z) as i32
 }
 
-fn photo_height(panel: bool) -> i32 {
-    let z = app().prefs.borrow().card_size;
-    ((if panel { 56.0 } else { 96.0 }) * z) as i32
-}
-
 fn card_height(panel: bool) -> i32 {
     let z = app().prefs.borrow().card_size;
     ((if panel { 116.0 } else { 180.0 }) * z) as i32
@@ -1139,11 +1136,25 @@ impl RoomCard {
     fn new(r: RoomSummary, trend: Option<Option<Vec<Pt>>>, panel: bool) -> Self {
         let root = Overlay::new();
         let w = card_width(panel);
-        // Une photo s'ajoute au-dessus du contenu de la carte (bandeau).
-        let ph = if r.room.image.is_some() { photo_height(panel) } else { 0 };
-        let h = card_height(panel) + ph;
+        let h = card_height(panel);
         root.set_minimum_size(w, h);
+        // Photo de la salle derrière toute la carte, sous la couleur (client
+        // Tauri : `object-fit: cover`, voile de la couleur de la pièce ; en
+        // noir et blanc sur les cases du panneau).
+        let photo = r.room.image.map(|v| {
+            let img = ImageView::new();
+            img.set_cover(true);
+            img.set_minimum_size(w, h);
+            img.set_hexpand(true);
+            img.set_vexpand(true);
+            img.set_corner_radius(8);
+            root.add_widget(&img);
+            let iv = img.clone();
+            ui::room_photo_styled(r.room.id, v, (w * 2) as u32, (h * 2) as u32, panel, move |p| iv.set_rgba(p.0, p.1, p.2.clone()));
+            img
+        });
         let canvas = Canvas::new();
+        canvas.set_cursor(CursorShape::Pointer);
         canvas.set_minimum_size(w, h);
         canvas.set_hexpand(true);
         canvas.set_vexpand(true);
@@ -1155,7 +1166,7 @@ impl RoomCard {
             hover: false,
             pressed: None,
             long_fired: false,
-            photo: false,
+            photo: photo.is_some(),
             generation: 0,
         }));
         let d = data.clone();
@@ -1163,18 +1174,6 @@ impl RoomCard {
         let name = r.room.name();
         canvas.set_tool_tip(&tr1("Ouvrir {0}", &name));
 
-        // Photo de la salle, en bandeau sur le haut de la carte
-        if let Some(v) = r.room.image {
-            let img = ImageView::new();
-            img.set_minimum_size(w, ph);
-            img.set_valign(Align::Start);
-            img.set_halign(Align::Fill);
-            img.set_corner_radius(12);
-            root.add_widget(&img);
-            data.borrow_mut().photo = true;
-            let iv = img.clone();
-            ui::room_photo(r.room.id, v, (w * 2) as u32, (ph * 2) as u32, move |p| iv.set_rgba(p.0, p.1, p.2.clone()));
-        }
 
         // Clic, appui long (aperçu rapide), survol
         let (d, cv) = (data.clone(), canvas.clone());
@@ -1196,7 +1195,7 @@ impl RoomCard {
                     }
                     cv.update();
                 }
-                PointerPhase::Down => {
+                PointerPhase::Down if e.button == MouseButton::Primary || e.button == MouseButton::None => {
                     s.pressed = Some(((e.x as f64), (e.y as f64)));
                     s.long_fired = false;
                     s.generation += 1;
@@ -1224,11 +1223,12 @@ impl RoomCard {
                         }
                     }
                 }
+                PointerPhase::Down => {}
                 PointerPhase::Up => {
                     let pressed = s.pressed.take();
                     let fired = s.long_fired;
                     let panel = s.panel;
-                    let top = if s.photo { photo_height(panel) as f64 } else { 0.0 };
+                    let top = 0.0;
                     drop(s);
                     press_anim(&cv, false);
                     if pressed.is_some() && !fired {
@@ -1332,7 +1332,7 @@ fn draw_card(s: &CardData, w: f64, h: f64) -> Drawing {
     let mut d = Drawing::new();
     let rect = Rect::new(0.5, 0.5, w - 1.0, h - 1.0);
     let radius = 12.0;
-    let photo_h = if s.photo { photo_height(s.panel) as f64 } else { 0.0 };
+    let photo_h = 0.0;
     let name = r.room.name();
     let temp = format::t(r.room.temperature);
     if s.panel {
@@ -1341,7 +1341,11 @@ fn draw_card(s: &CardData, w: f64, h: f64) -> Drawing {
         if s.hover {
             bg = bg.mix(if dark { Color::hex("#ffffff") } else { Color::hex("#000000") }, 0.05);
         }
-        d.fill(Path::rounded_rect(rect, radius), bg);
+        if s.photo {
+            d.fill(Path::rounded_rect(rect, radius), bg.with_alpha(204));
+        } else {
+            d.fill(Path::rounded_rect(rect, radius), bg);
+        }
         let pad = 10.0 * z;
         let top = photo_h + pad;
         d.text_weighted(pad, top, name.as_str(), 13.0 * z, FontWeight::Semibold, c.text, TextAlign::Start, TextBaseline::Top);
@@ -1375,7 +1379,17 @@ fn draw_card(s: &CardData, w: f64, h: f64) -> Drawing {
         let strong = tint_strong(col, dark);
         let ink = if dark { Color::hex("#eef2f0") } else { Color::hex("#1b1b1b") };
         let radius = 8.0;
-        d.fill(Path::rounded_rect(rect, radius), bg);
+        if s.photo {
+            // Voile : 38 % en haut, 80 % au milieu, 94 % en bas.
+            let paint = Paint::Linear {
+                from: nativeui::Point::new(0.0, 0.0),
+                to: nativeui::Point::new(0.0, h),
+                stops: vec![(0.0, bg.with_alpha(97)), (0.5, bg.with_alpha(204)), (1.0, bg.with_alpha(240))],
+            };
+            d.fill_paint(Path::rounded_rect(rect, radius), paint);
+        } else {
+            d.fill(Path::rounded_rect(rect, radius), bg);
+        }
         let pad = 18.0 * z;
         let top = photo_h + 30.0 * z;
         // Courbe d'abord : le texte passe dessus.
@@ -1614,6 +1628,7 @@ impl Scale {
     fn new() -> Self {
         let (card, v) = ui::panel("");
         let canvas = Canvas::new();
+        canvas.set_cursor(CursorShape::Default);
         canvas.set_minimum_size(300, 64);
         canvas.set_hexpand(true);
         v.add_widget(&canvas);
@@ -1647,7 +1662,7 @@ impl Scale {
                 ((-e_ext + t * 2.0 * e_ext) * 10.0).round() / 10.0
             };
             match e.phase {
-                PointerPhase::Down => {
+                PointerPhase::Down if e.button == MouseButton::Primary || e.button == MouseButton::None => {
                     let v = value(e.x as f64);
                     let lo = s.bottom.unwrap_or(-e_ext);
                     let hi = s.top.unwrap_or(e_ext);

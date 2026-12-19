@@ -450,6 +450,7 @@ fn platform() -> String {
 /// Pastille d'accent : disque de la couleur, coche si c'est le choix courant.
 fn swatch(id: &str, color: Option<Color>) -> Canvas {
     let c = Canvas::new();
+    c.set_cursor(CursorShape::Default);
     c.set_minimum_size(30, 30);
     let id = id.to_string();
     c.on_draw(move |w, h| {
