@@ -1,0 +1,77 @@
+// Style du client ThermoBox natif : les jetons du client Tauri de chaque
+// système (src/platforms/windows, macos, linux du client Angular).
+// Les couleurs d'état (salles) restent calculées en Rust ; ici, la mise en
+// page, la typographie et les surfaces.
+
+// ── Surfaces (Windows : Fluent 2) ───────────────────────────────────────
+$card: #fbfbfb;
+$hair: rgba(0, 0, 0, 0.08);
+$dim: #616161;
+$radius: 8;
+@scheme dark {
+    $card: #2b2b2b;
+    $hair: rgba(255, 255, 255, 0.084);
+    $dim: #c5c5c5;
+}
+@platform macos {
+    $card: #ffffff;
+    $hair: rgba(0, 0, 0, 0.07);
+    $radius: 10;
+    @scheme dark { $card: #2c2c2e; $hair: rgba(255, 255, 255, 0.06); }
+}
+@platform linux {
+    $card: #ffffff;
+    $hair: rgba(0, 0, 6, 0.07);
+    $radius: 12;
+    @scheme dark { $card: #1d1d20; $hair: rgba(255, 255, 255, 0.07); }
+}
+
+// ── Page ────────────────────────────────────────────────────────────────
+// Racine défilante d'une page, puis sa colonne de lecture.
+ScrollArea.page {}
+VBox.page-body { margin: 16 24 32 24; spacing: 16; }
+VBox.page-body.narrow { align: center start; }
+HBox.page-head { spacing: 12; }
+VBox.page-titles { spacing: 2; h-expand: true; }
+Label.eyebrow { text-style: caption; tone: accent; }
+Label.page-title { text-style: large-title; }
+Label.dim { text-style: caption; tone: dim; wrap: true; }
+Label.lead { text-style: lead; wrap: true; }
+Label.section { text-style: heading; margin-top: 8; }
+
+// ── Cartes ──────────────────────────────────────────────────────────────
+Card.panel {
+    background: $card;
+    border: 1 $hair;
+    corner-radius: $radius;
+    padding: 16;
+}
+Card.panel > VBox { spacing: 12; }
+Label.panel-title { text-style: heading; }
+
+// Ligne « icône, titre et détail, valeur, flèche » (À propos, Profil).
+HBox.list-row { spacing: 12; }
+HBox.list-row > Icon { tone: accent; icon-size: 20; v-align: center; }
+HBox.list-row > VBox { spacing: 2; h-expand: true; v-align: center; }
+HBox.list-row Label.row-title { text-style: strong; }
+HBox.list-row > Badge { v-align: center; }
+HBox.list-row > Icon.go { tone: dim; icon-size: 16; }
+
+// ── Formulaires ─────────────────────────────────────────────────────────
+VBox.field { spacing: 4; }
+Label.field-title { text-style: strong; }
+HBox.actions { spacing: 8; }
+
+// Ligne de réglage « libellé (aide) ……… contrôle ».
+HBox.setting-row { spacing: 16; }
+HBox.setting-row > VBox { spacing: 2; h-expand: true; }
+
+// État vide, chargement.
+VBox.empty-state { spacing: 8; padding: 40 16; align: center; }
+VBox.empty-state > Icon { icon-size: 40; tone: dim; align: center; }
+VBox.empty-state > Label { align: center; }
+Label.empty-title { text-style: heading; }
+HBox.loading { spacing: 10; padding: 24 8; align: center; }
+
+// Erreur sous un champ (cachée tant qu'elle est vide : le code la montre).
+Label.field-error { text-style: caption; tone: error; visible: false; wrap: true; }

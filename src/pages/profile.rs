@@ -12,7 +12,8 @@ use crate::i18n::tr;
 use crate::ui;
 
 pub struct Profile {
-    root: ui::PageRoot,
+    root: ScrollArea,
+    _view: View,
     avatar: RefCell<Option<Canvas>>,
     head: HBoxLayout,
     eyebrow: Label,
@@ -45,97 +46,36 @@ fn role_name(r: UserRole) -> String {
     })
 }
 
-fn error_label() -> Label {
-    let l = Label::styled("", TextStyle::Caption);
-    l.set_tone(Tone::Error);
-    l.set_visible(false);
-    l
-}
-
 fn show_error(l: &Label, e: Option<String>) {
     l.set_visible(e.is_some());
     l.set_text(e.unwrap_or_default());
 }
 
 pub fn build() {
-    let root = ui::page_root(640);
-    let b = &root.body;
-    let head = HBoxLayout::with_spacing(14);
-    let titles = VBoxLayout::with_spacing(2);
-    let eyebrow = Label::styled("", TextStyle::Caption);
-    eyebrow.set_tone(Tone::Accent);
-    titles.add_widget(&eyebrow);
-    titles.add_widget(&Label::styled(&tr("Mon profil"), TextStyle::LargeTitle));
-    titles.set_valign(Align::Center);
-    head.add_widget(&titles);
-    b.add_widget(&head);
-
-    let (card, v) = ui::panel("");
-    let username = LineEdit::new();
-    let username_error = error_label();
-    let f = ui::field(&tr("Nom d'utilisateur"), &username, "");
-    f.add_widget(&username_error);
-    v.add_widget(&f);
-    let names = HBoxLayout::with_spacing(12);
-    names.set_homogeneous(true);
-    let first = LineEdit::new();
-    let last = LineEdit::new();
-    names.add_widget(&ui::field(&tr("Prénom"), &first, ""));
-    names.add_widget(&ui::field(&tr("Nom"), &last, ""));
-    v.add_widget(&names);
-    let email = LineEdit::new();
-    email.set_placeholder_text("nom@exemple.fr");
-    let email_error = error_label();
-    let f = ui::field(&tr("Adresse e-mail"), &email, "");
-    f.add_widget(&email_error);
-    v.add_widget(&f);
-    let role = ui::dim("");
-    v.add_widget(&role);
-    let password = LineEdit::password();
-    let password_error = error_label();
-    let f = ui::field(&tr("Nouveau mot de passe (laisser vide pour ne pas changer)"), &password, "");
-    f.add_widget(&password_error);
-    v.add_widget(&f);
-    let confirmation = LineEdit::password();
-    v.add_widget(&ui::field(&tr("Confirmation"), &confirmation, ""));
-    let actions = HBoxLayout::with_spacing(8);
-    let save = ui::button(StandardIcon::Check, &tr("Enregistrer"), ButtonStyle::Accent);
-    actions.add_widget(&save);
-    actions.add_stretch();
-    v.add_widget(&actions);
-    b.add_widget(&card);
-
-    // Zone de danger.
-    let (danger, dv) = ui::panel(&tr("Zone de danger"));
-    dv.add_widget(&ui::dim(&tr("La suppression de ton compte est définitive.")));
-    let remove = ui::button(StandardIcon::Delete, &tr("Supprimer mon compte"), ButtonStyle::Destructive);
-    remove.set_halign(Align::Start);
-    remove.clicked().connect(|_| remove_account());
-    dv.add_widget(&remove);
-    b.add_widget(&danger);
-    b.add_stretch();
-
+    let view = crate::views::view(nativeui::include_ui!("ui/views/profile.nuiv"));
+    view.get::<PushButton>("remove").clicked().connect(|_| remove_account());
     let me = Rc::new(Profile {
-        root,
+        root: view.get("root"),
         avatar: RefCell::new(None),
-        head,
-        eyebrow,
-        username,
-        username_error,
-        first,
-        last,
-        email,
-        email_error,
-        role,
-        password,
-        password_error,
-        confirmation,
-        save,
+        head: view.get("head"),
+        eyebrow: view.get("eyebrow"),
+        username: view.get("username"),
+        username_error: view.get("username-error"),
+        first: view.get("first"),
+        last: view.get("last"),
+        email: view.get("email"),
+        email_error: view.get("email-error"),
+        role: view.get("role"),
+        password: view.get("password"),
+        password_error: view.get("password-error"),
+        confirmation: view.get("confirmation"),
+        save: view.get("save"),
+        _view: view,
     });
     PAGE.with(|p| *p.borrow_mut() = Some(me.clone()));
     me.save.clicked().connect(|_| page().submit());
     me.confirmation.return_pressed().connect(|_| page().submit());
-    app().register("profile", &tr("Mon profil"), &me.root.scroll, me.clone());
+    app().register("profile", &tr("Mon profil"), &me.root, me.clone());
 }
 
 impl Page for Profile {

@@ -121,6 +121,9 @@ pub struct Preferences {
     pub blur: bool,
     /// Guides de première visite déjà vus (clés de compte).
     pub guided: Vec<String>,
+    /// Thème personnalisé : fichier `.nuis` appliqué par-dessus le style du
+    /// client (rechargé dès qu'il change).
+    pub user_style: Option<String>,
 }
 
 impl Default for Preferences {
@@ -143,6 +146,7 @@ impl Default for Preferences {
             language: "auto".into(),
             blur: true,
             guided: Vec::new(),
+            user_style: None,
         }
     }
 }

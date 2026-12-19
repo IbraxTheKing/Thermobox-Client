@@ -19,6 +19,7 @@ mod pages;
 mod store;
 mod theme;
 mod ui;
+mod views;
 
 use nativeui::prelude::*;
 
@@ -48,6 +49,11 @@ fn main() {
     format::set_fahrenheit(prefs.unit == "F");
     app.set_quit_on_last_window_closed(true);
 
+    // Style du client puis thème de l'utilisateur, avant les pages.
+    views::load_styles();
+    if let Err(e) = views::set_user_style(prefs.user_style.as_deref()) {
+        eprintln!("ThermoBox : thème personnalisé ignoré : {e}");
+    }
     let a = app::App::start(app.clone());
     pages::build_all();
     a.win.show();
