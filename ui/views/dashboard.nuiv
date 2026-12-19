@@ -17,6 +17,7 @@
         <HBox id="sizes" class="card-sizes"/>
         <Button id="refresh" icon="refresh" tooltip="Actualiser" v-align="end"/>
       </HBox>
+      <Slot id="client-update"/>
       <Slot id="update"/>
       <HBox id="lights" class="lights" homogeneous="true"/>
       <HBox id="toolbar" class="toolbar">

@@ -7,8 +7,8 @@ use std::rc::Rc;
 
 use nativeui::prelude::*;
 
-use crate::api::{self, models::UpdatesState, GhRelease};
-use crate::app::{app, request, spawn, Page};
+use crate::api::models::UpdatesState;
+use crate::app::{app, request, Page};
 use crate::i18n::{tr, tr1};
 use crate::ui;
 
@@ -17,21 +17,20 @@ pub struct About {
     /// La vue garde ses widgets nommés (et le rechargement à chaud).
     _view: View,
     versions: VBoxLayout,
-    client_update: VBoxLayout,
+    /// Lignes de la mise à jour du client (refaites à chaque changement d'état).
+    client_update: RefCell<Option<VBoxLayout>>,
     server: RefCell<Option<Result<UpdatesState, ()>>>,
 }
 
 thread_local! {
     static PAGE: RefCell<Option<Rc<About>>> = const { RefCell::new(None) };
-    /// Dernière vérification des versions du client (une par lancement).
-    static RELEASES: RefCell<Option<Result<Vec<GhRelease>, String>>> = const { RefCell::new(None) };
 }
 
 fn page() -> Rc<About> {
     PAGE.with(|p| p.borrow().clone().unwrap())
 }
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+const VERSION: &str = env!("THERMOBOX_VERSION");
 
 /// Ligne de liste (classe `list-row` du style) : icône, titre, détail,
 /// valeur à droite ; lien éventuel.
@@ -123,24 +122,24 @@ pub fn build() {
     let me = Rc::new(About {
         root: view.get("root"),
         versions: view.get("versions"),
-        client_update: VBoxLayout::new(),
+        client_update: RefCell::new(None),
         server: RefCell::new(None),
         _view: view,
     });
     PAGE.with(|p| *p.borrow_mut() = Some(me.clone()));
+    crate::update::on_change(|| {
+        if let Some(b) = page().client_update.borrow().as_ref() {
+            crate::pages::updates::fill(b);
+        }
+    });
     app().register("about", &tr("À propos"), &me.root, me.clone());
 }
 
 impl Page for About {
     fn show(&self, _arg: Option<i64>) {
         self.render_versions();
-        // Versions du client publiées sur GitHub : une fois par lancement.
-        if RELEASES.with(|r| r.borrow().is_none()) {
-            spawn(api::client_releases, |r| {
-                RELEASES.with(|x| *x.borrow_mut() = Some(r));
-                page().render_versions();
-            });
-        }
+        // Versions du client publiées sur GitHub (au plus une lecture par heure).
+        crate::update::check(false);
         if app().session().is_some() {
             request(
                 |a| a.get::<UpdatesState>("/updates", &[]),
@@ -171,39 +170,12 @@ impl About {
             None,
         ));
         // Mise à jour du client.
-        let latest = RELEASES.with(|r| r.borrow().clone());
-        match latest {
-            Some(Ok(list)) => {
-                let newest = list
-                    .iter()
-                    .filter(|r| !r.draft && !r.prerelease)
-                    .max_by(|x, y| api::version_key(&x.tag_name).cmp(&api::version_key(&y.tag_name)));
-                v.add_widget(&Separator::new());
-                match newest {
-                    Some(r) if api::version_key(&r.tag_name) > api::version_key(VERSION) => {
-                        v.add_widget(&list_row(
-                            Some(StandardIcon::CloudDownload),
-                            &tr("Nouvelle version du client"),
-                            r.name.as_deref().unwrap_or(&r.tag_name),
-                            Some(&r.tag_name),
-                            Some(&r.html_url),
-                        ));
-                    }
-                    _ => v.add_widget(&list_row(
-                        Some(StandardIcon::Check),
-                        &tr("Client à jour"),
-                        &tr("Aucune version plus récente sur GitHub"),
-                        None,
-                        None,
-                    )),
-                }
-            }
-            Some(Err(e)) => {
-                v.add_widget(&Separator::new());
-                v.add_widget(&list_row(Some(StandardIcon::Warning), &tr("Versions du client"), &e, None, None));
-            }
-            None => {}
-        }
+        v.add_widget(&Separator::new());
+        let box_ = VBoxLayout::with_spacing(8);
+        box_.set_class("list-row", true);
+        crate::pages::updates::fill(&box_);
+        v.add_widget(&box_);
+        *self.client_update.borrow_mut() = Some(box_);
         // Serveur.
         if let Some(s) = a.session() {
             v.add_widget(&Separator::new());
@@ -218,6 +190,5 @@ impl About {
             };
             v.add_widget(&list_row(Some(StandardIcon::Server), &tr("Serveur REST"), &detail, Some(&value), None));
         }
-        let _ = &self.client_update;
     }
 }

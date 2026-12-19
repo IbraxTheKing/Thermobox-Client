@@ -118,7 +118,7 @@ impl Login {
         let back_to: PushButton = view.get("back-to");
         let settings: PushButton = view.get("settings");
         let about: PushButton = view.get("about");
-        view.get::<Label>("version").set_text(format!("Thermobox {} {}", crate::platform_name(), env!("CARGO_PKG_VERSION")));
+        view.get::<Label>("version").set_text(format!("Thermobox {} {}", crate::platform_name(), env!("THERMOBOX_VERSION")));
 
         let me = Rc::new(Self {
             root,

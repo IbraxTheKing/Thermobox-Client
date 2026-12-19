@@ -35,10 +35,54 @@ cargo run --release
 # directement une page : --open room/12, --open management/1, --open server
 ```
 
-NativeUI vient de la branche `feature/thermobox-widgets` de son dépôt
+NativeUI vient de la branche `feature/thermobox-fidelite` de son dépôt
 (voir `Cargo.toml`). Sous Windows, l'application a besoin du Windows App
 Runtime 2.7 : s'il manque, Windows propose de l'installer au premier
 lancement.
+
+## Versions, releases et mises à jour
+
+Même logique que le client Angular et le serveur : une *rolling release*
+`YY.MM.PATCH` (`scripts/next-version.sh` : 26.12.0 → 26.12.1 dans le même mois,
+27.01.0 le mois suivant), avec des préversions `-alpha.N`, `-beta.N`, `-rc.N` et
+`-nightly.N`. La version est écrite dans l'application à la compilation
+(`THERMOBOX_VERSION`, `build.rs`) ; Cargo.toml n'a pas à être modifié.
+
+| Workflow           | Quand                                   | Publie                               |
+|--------------------|-----------------------------------------|--------------------------------------|
+| `ci.yml`           | chaque push / PR sur `main` et `dev`    | compilation Windows, macOS, Linux ; tests |
+| `release.yml`      | à la main (Actions › Stable)            | la stable suivante, depuis `main`    |
+| `prerelease.yml`   | à la main (Actions › Alpha / Beta / RC) | une alpha, bêta ou RC, depuis `dev`  |
+| `nightly.yml`      | chaque nuit (02:00 UTC), ou à la main   | `-nightly.N` si `dev` a changé       |
+| `desktop.yml`      | appelé par les trois précédents, ou une release publiée à la main | les applications et `latest.json` |
+
+Fichiers de chaque version : `-windows-x64-setup.exe` (Inno Setup, pour
+l'utilisateur courant, avec le Windows App Runtime), `-macos-universal.dmg` et
+`.app.zip` (Apple silicon et Intel), `-linux-x86_64.tar.gz` et `-linux-amd64.deb`
+(GTK 4 / libadwaita), et `latest.json` (fichier, taille, SHA-256 et signature de
+chaque système).
+
+**Depuis l'application** (`src/update.rs`) : au démarrage puis une fois par
+jour, la version la plus récente du canal choisi (Préférences › Mises à jour :
+Stable, Bêta, Alpha, Nightly) est proposée sur l'aperçu, dans À propos et dans
+les Préférences : « Installer et redémarrer » télécharge le fichier, le vérifie,
+l'installe (installateur silencieux, `.app` remplacé, exécutable remplacé ou
+`.deb` via `pkexec`) et relance ThermoBox.
+
+Signature des mises à jour (recommandé) : une clé Ed25519.
+
+```sh
+openssl genpkey -algorithm ed25519 -out thermobox-update.pem
+openssl pkey -in thermobox-update.pem -pubout -outform DER | tail -c 32 | base64
+```
+
+* secret `THERMOBOX_SIGNING_KEY` : le contenu de `thermobox-update.pem` ;
+* variable `THERMOBOX_UPDATER_PUBKEY` : la clé publique affichée par la 2ᵉ commande.
+
+Avec la clé publique, l'application refuse tout fichier non signé ; sans elle,
+elle vérifie seulement le SHA-256. Signature macOS facultative : secrets
+`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`
+(et `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` pour la notarisation).
 
 ## Organisation
 
@@ -53,3 +97,5 @@ lancement.
 | `src/notify.rs`    | notifications de consigne                                    |
 | `src/i18n.rs`      | textes en français, traduits depuis `assets/en.json`         |
 | `src/store.rs`     | comptes, préférences, certificats (dossier de configuration) |
+| `src/update.rs`    | mises à jour du client depuis l'application                  |
+| `packaging/`       | installateur Windows, bundle macOS, archive et .deb Linux    |

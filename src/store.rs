@@ -124,6 +124,11 @@ pub struct Preferences {
     /// Thème personnalisé : fichier `.nuis` appliqué par-dessus le style du
     /// client (rechargé dès qu'il change).
     pub user_style: Option<String>,
+    /// Canal des mises à jour du client : "stable" | "beta" | "alpha" |
+    /// "nightly" ; None : celui de la version installée (src/update.rs).
+    pub update_channel: Option<String>,
+    /// Chercher les nouvelles versions au démarrage puis une fois par jour.
+    pub update_check: bool,
 }
 
 impl Default for Preferences {
@@ -147,6 +152,8 @@ impl Default for Preferences {
             blur: true,
             guided: Vec::new(),
             user_style: None,
+            update_channel: None,
+            update_check: true,
         }
     }
 }
