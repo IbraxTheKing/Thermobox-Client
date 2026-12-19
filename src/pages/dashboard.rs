@@ -84,7 +84,8 @@ struct Filters {
 }
 
 pub struct Dashboard {
-    root: ui::PageRoot,
+    root: ScrollArea,
+    _view: View,
     title: Label,
     under: Label,
     greeting: Label,
@@ -116,76 +117,42 @@ pub struct Dashboard {
 
 impl Dashboard {
     pub fn new() -> Rc<Self> {
-        let root = ui::page_root(-1);
-        let b = &root.body;
-
-        // En-tête : titre, phrase, taille des cartes, actualiser
-        let head = HBoxLayout::with_spacing(12);
-        let titles = VBoxLayout::with_spacing(4);
-        let title = Label::styled(&tr("Aperçu"), TextStyle::LargeTitle);
-        let greeting = Label::styled("", TextStyle::Strong);
-        greeting.set_tone(Tone::Accent);
-        let under = ui::dim("");
-        let sentence = RichText::new();
+        let view = crate::views::view(nativeui::include_ui!("ui/views/dashboard.nuiv"));
+        let root: ScrollArea = view.get("root");
+        let title: Label = view.get("title");
+        let greeting: Label = view.get("greeting");
+        let under: Label = view.get("under");
+        let sentence: RichText = view.get("sentence");
         sentence.set_selectable(false);
-        sentence.set_text_style(TextStyle::Lead);
-        sentence.set_max_width(440);
         sentence.set_halign(Align::Start);
-        titles.add_widget(&title);
-        titles.add_widget(&greeting);
-        titles.add_widget(&under);
-        titles.add_widget(&sentence);
-        titles.set_hexpand(true);
-        head.add_widget(&titles);
-        let size_box = HBoxLayout::with_spacing(2);
+        let size_box: HBoxLayout = view.get("sizes");
         let mut sizes = Vec::new();
         for (_, icon, tip) in SIZES {
             let b = ui::icon_button(icon, &tr(tip));
-            b.set_style(ButtonStyle::Flat);
             size_box.add_widget(&b);
             sizes.push(b);
         }
-        size_box.set_valign(Align::End);
-        head.add_widget(&size_box);
-        let refresh = ui::icon_button(StandardIcon::Refresh, &tr("Actualiser"));
-        refresh.set_style(ButtonStyle::Standard);
-        refresh.set_valign(Align::End);
-        head.add_widget(&refresh);
-        b.add_widget(&head);
-
+        let refresh: PushButton = view.get("refresh");
         let update = ui::Banner::new(StandardIcon::Download, &tr("Nouvelle version de ThermoBox disponible"), "", Tone::Accent);
         update.set_action(&tr("Voir"));
         update.set_visible(false);
-        b.add_widget(&update.root);
-
-        let lights = HBoxLayout::with_spacing(8);
-        lights.set_homogeneous(true);
-        b.add_widget(&lights);
-
-        let toolbar = HBoxLayout::with_spacing(8);
-        let search = LineEdit::search();
-        search.set_hexpand(true);
-        toolbar.add_widget(&search);
-        let building = ComboBox::new(&[]);
-        building.set_fixed_width(220);
-        toolbar.add_widget(&building);
-        b.add_widget(&toolbar);
-
+        view.fill("update", &update.root);
+        let lights: HBoxLayout = view.get("lights");
+        let toolbar: HBoxLayout = view.get("toolbar");
+        let search: LineEdit = view.get("search");
+        let building: ComboBox = view.get("building");
         let scale = Scale::new();
-        b.add_widget(&scale.root);
-
+        view.fill("scale", &scale.root);
         let devices = ui::Banner::new(StandardIcon::Warning, "", &tr("Leurs mesures ne comptent dans aucune salle tant qu'ils ne sont pas rattachés."), Tone::Warning);
         devices.set_visible(false);
-        b.add_widget(&devices.root);
-
-        let content = VBoxLayout::with_spacing(14);
-        b.add_widget(&content);
-        b.add_stretch();
+        view.fill("devices", &devices.root);
+        let content: VBoxLayout = view.get("content");
 
         SEARCH.with(|s| *s.borrow_mut() = Some(search.clone()));
 
         let me = Rc::new(Self {
             root,
+            _view: view,
             title,
             under,
             greeting,
@@ -229,7 +196,7 @@ impl Dashboard {
             });
         }
         let m = me.clone();
-        me.root.scroll.scrolled().connect(move |p| {
+        me.root.scrolled().connect(move |p| {
             m.scroll_pos.set(*p);
             m.fill_if_needed();
         });
@@ -291,7 +258,7 @@ impl Dashboard {
     }
 
     pub fn register(me: &Rc<Self>) {
-        app().register("overview", &tr("Aperçu"), &me.root.scroll, me.clone());
+        app().register("overview", &tr("Aperçu"), &me.root, me.clone());
     }
 
     fn panel(&self) -> bool {
@@ -682,27 +649,28 @@ impl Dashboard {
     /// En-tête « titre  nombre ⌄ » et corps repliable (client Tauri). La
     /// section reste cachée jusqu'à sa première carte.
     fn section_box(&self, key: &str, title: &str, icon: Option<StandardIcon>, meta: &str, position: usize, count: usize) -> VBoxLayout {
-        let root = VBoxLayout::with_spacing(10);
+        let root = VBoxLayout::new();
+        root.set_class("section", true);
         root.set_visible(false);
-        let head = HBoxLayout::with_spacing(10);
+        let head = HBoxLayout::new();
+        head.set_class("section-head", true);
         if let Some(i) = icon {
             let ic = Icon::sized(i, 18);
             ic.set_foreground(Some(if theme::dark() { Color::hex("#e0a93a") } else { Color::hex("#b57a14") }));
             ic.set_valign(Align::Center);
             head.add_widget(&ic);
         }
-        let t = Label::styled(title, TextStyle::Title);
-        head.add_widget(&t);
+        head.add_widget(&ui::text(title, "section-name"));
         let m = ui::dim(meta);
         m.set_valign(Align::Center);
         head.add_widget(&m);
         head.add_stretch();
         let folded = app().prefs.borrow().folded.iter().any(|k| k == key);
         let chevron = ui::icon_button(if folded { StandardIcon::ChevronRight } else { StandardIcon::ChevronDown }, &if folded { tr("Déplier") } else { tr("Replier") });
-        chevron.set_style(ButtonStyle::Flat);
         head.add_widget(&chevron);
         root.add_widget(&head);
-        let body = VBoxLayout::with_spacing(10);
+        let body = VBoxLayout::new();
+        body.set_class("section-body", true);
         body.set_visible(!folded);
         root.add_widget(&body);
         self.content.add_widget(&root);
