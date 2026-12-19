@@ -153,6 +153,36 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo test --release --locked
 
+      # NativeUI normally stages this DLL in target/release via its build.rs.
+      # Ensure it is present before Inno Setup (the NuGet cache is the authoritative fallback).
+      - name: Stage Windows App Runtime bootstrap DLL
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dllName = "Microsoft.WindowsAppRuntime.Bootstrap.dll"
+          $destination = Join-Path $env:GITHUB_WORKSPACE "target\release\$dllName"
+          if (-not (Test-Path $destination)) {
+            $cached = Join-Path $env:GITHUB_WORKSPACE "target\winappsdk\2.7.2\runtimes\win-x64\native\$dllName"
+            if (-not (Test-Path $cached)) {
+              $package = Join-Path $env:RUNNER_TEMP "microsoft.windowsappsdk.foundation.2.7.2.nupkg"
+              $extract = Join-Path $env:RUNNER_TEMP "windowsappsdk-foundation-2.7.2"
+              Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.windowsappsdk.foundation/2.7.2/microsoft.windowsappsdk.foundation.2.7.2.nupkg" -OutFile $package
+              Expand-Archive -LiteralPath $package -DestinationPath $extract -Force
+              $cached = Join-Path $extract "runtimes\win-x64\native\$dllName"
+            }
+            if (-not (Test-Path $cached)) {
+              Write-Error "Windows App SDK 2.7.2 package does not contain $dllName for win-x64."
+              exit 1
+            }
+            New-Item -ItemType Directory -Force (Split-Path $destination) | Out-Null
+            Copy-Item -LiteralPath $cached -Destination $destination -Force
+          }
+          if (-not (Test-Path $destination)) {
+            Write-Error "$dllName was not staged in target/release."
+            exit 1
+          }
+          Write-Host "Staged $dllName ($((Get-Item $destination).Length) bytes)."
+
       # Windows App Runtime (WinUI 3), installed with the app when missing
       - name: Windows App Runtime installer
         if: runner.os == 'Windows'
