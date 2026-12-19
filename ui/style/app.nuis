@@ -89,3 +89,17 @@ Card.stat > VBox { spacing: 4; }
 HBox.stat-label { spacing: 6; }
 HBox.stat-label > Icon { tone: dim; icon-size: 14; v-align: center; }
 Label.stat-value { text-style: title; }
+
+// ── Aperçu / Maison ─────────────────────────────────────────────────────
+Label.greeting { text-style: strong; tone: accent; }
+RichText.home-sentence { text-style: lead; max-width: 440; h-align: start; }
+HBox.card-sizes { spacing: 2; v-align: end; }
+HBox.card-sizes > Button { button-style: flat; }
+HBox.lights { spacing: 8; }
+VBox.sections { spacing: 14; }
+// En-tête d'une section « titre  nombre ⌄ ».
+HBox.section-head { spacing: 10; }
+HBox.section-head > Label.section-name { text-style: title; }
+HBox.section-head > Button { button-style: flat; }
+VBox.section { spacing: 10; }
+VBox.section-body { spacing: 10; }
