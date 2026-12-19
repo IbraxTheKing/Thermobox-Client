@@ -25,6 +25,12 @@ pub struct Rooms {
     table: PushButton,
     search: LineEdit,
     tree: TreeView,
+    /// Éléments rattachés à rien (boîtiers, salles…) : leur onglet à côté
+    /// de l'arbre, d'où on les glisse sur un bâtiment, un étage, une salle.
+    loose: TreeView,
+    loose_key: RefCell<String>,
+    side_tabs: SegmentedControl,
+    side: StackedWidget,
     detail: VBoxLayout,
     detail_card: Any,
     selected: Cell<Option<i64>>,
@@ -75,9 +81,22 @@ pub fn build() {
     tv.add_widget(&tree);
     tree_card.set_hexpand(true);
     split.add_widget(&tree_card);
-    let (detail_card, detail) = ui::panel("");
+    let (detail_card, side_v) = ui::panel("");
     detail_card.set_fixed_width(340);
     detail_card.set_valign(Align::Start);
+    let side_tabs = SegmentedControl::new(&[&tr("Détail"), &tr("Non rattachés")]);
+    side_tabs.set_current_index(Some(0));
+    side_v.add_widget(&side_tabs);
+    let side = StackedWidget::new();
+    let detail = VBoxLayout::with_spacing(12);
+    side.add_widget(&detail);
+    let loose_box = VBoxLayout::with_spacing(8);
+    loose_box.add_widget(&ui::dim(&tr("Glisse-les sur un bâtiment, un étage ou une salle. Garde-le au-dessus d'un élément replié pour l'ouvrir.")));
+    let loose = TreeView::new();
+    loose.set_minimum_size(280, 320);
+    loose_box.add_widget(&loose);
+    side.add_widget(&loose_box);
+    side_v.add_widget(&side);
     split.add_widget(&detail_card);
     b.add_widget(&split);
 
@@ -89,6 +108,10 @@ pub fn build() {
         table,
         search,
         tree,
+        loose,
+        loose_key: RefCell::new(String::new()),
+        side_tabs,
+        side,
         detail,
         detail_card,
         selected: Cell::new(None),
@@ -119,6 +142,17 @@ pub fn build() {
         }
     });
     me.tree.item_moved().connect(|(item, parent)| move_to(*item as i64, parent.map(|p| p as i64)));
+    // Déposé sur la liste des non rattachés : détaché.
+    me.loose.item_moved().connect(|(item, _)| move_to(*item as i64, None));
+    me.loose.selection_changed().connect(|id| {
+        let p = page();
+        if let Some(i) = id {
+            p.selected.set(Some(*i as i64));
+            p.tree.select(None);
+        }
+    });
+    me.loose.item_activated().connect(|id| app().open_room(*id as i64));
+    me.side_tabs.current_index_changed().connect(|i| page().side.set_current_index(i.unwrap_or(0)));
     app().register("rooms", &tr("Bâtiments et salles"), &me.root.scroll, me.clone());
 }
 
@@ -186,7 +220,20 @@ impl Rooms {
                 walk(ix, Some(c.id), out);
             }
         }
-        walk(&ix, None, &mut order);
+        // Rattachés à rien (sauf les bâtiments) : dans leur onglet.
+        let is_loose = |n: &Node| n.parent_id.is_none() && n.kind != RoomKind::Building;
+        let loose: Vec<&Node> = ix.children(None).into_iter().filter(|n| is_loose(n)).collect();
+        fn walk_attached<'a>(ix: &Index<'a>, out: &mut Vec<&'a Node>) {
+            for c in ix.children(None) {
+                if c.parent_id.is_none() && c.kind != RoomKind::Building {
+                    continue;
+                }
+                out.push(c);
+                walk(ix, Some(c.id), out);
+            }
+        }
+        walk_attached(&ix, &mut order);
+        self.render_loose(&loose, admin, keep.as_ref());
         for n in order {
             if let Some(k) = &keep {
                 if !k.contains(&n.id) {
@@ -234,6 +281,41 @@ impl Rooms {
             }
         }
         self.render_detail();
+    }
+
+    fn render_loose(&self, loose: &[&Node], admin: bool, keep: Option<&HashSet<i64>>) {
+        let items: Vec<TreeItem> = loose
+            .iter()
+            .filter(|n| keep.map(|k| k.contains(&n.id)).unwrap_or(true))
+            .map(|n| {
+                let mut sub = n.kind.label();
+                if let Some(t) = n.temperature {
+                    sub.push_str(&format!(" · {}", format::with_symbol(Some(t))));
+                }
+                TreeItem {
+                    id: n.id as u64,
+                    parent: None,
+                    title: n.name(),
+                    subtitle: Some(sub),
+                    icon: Some(n.kind.icon()),
+                    badge: None,
+                    expanded: false,
+                    draggable: admin,
+                    drop_target: false,
+                }
+            })
+            .collect();
+        let n = loose.len();
+        let label = if n > 0 { format!("{} {}", tr("Non rattachés"), n) } else { tr("Non rattachés") };
+        let key = format!("{label}{items:?}");
+        if *self.loose_key.borrow() != key {
+            *self.loose_key.borrow_mut() = key;
+            let d = tr("Détail");
+            self.side_tabs.set_items(&[d.as_str(), label.as_str()]);
+            let cur = self.side.current_index();
+            self.side_tabs.set_current_index(Some(cur));
+            self.loose.set_items(items);
+        }
     }
 
     fn render_detail(&self) {

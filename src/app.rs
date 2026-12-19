@@ -191,9 +191,10 @@ impl App {
         w.resize(1280, 820);
         w.set_minimum_window_size(900, 600);
         w.set_sidebar_title("Thermobox");
-        // Comme le client Tauri : barre latérale fixe, sans ☰ ni Retour dans
-        // la barre de titre (le Retour est dans la page de la salle).
-        w.set_sidebar_toggle(false);
+        // Barre latérale repliable (☰), réduite d'elle-même quand la fenêtre
+        // devient étroite ; pas de Retour dans la barre de titre (il est dans
+        // la page de la salle, comme le client Tauri).
+        w.set_sidebar_toggle(true);
         theme::apply();
 
         let me = self.clone();
@@ -657,18 +658,21 @@ impl App {
             }
         }
         *self.route.borrow_mut() = Some(Route { page: page.to_string(), arg });
-        self.switching.set(true);
-        self.win.set_current_page(page);
-        // Chaque page affiche son grand titre ; pas d'en-tête en double.
-        self.win.set_page_title("");
-        self.switching.set(false);
+        // La page se remplit d'abord, puis elle entre : la transition de la
+        // pile anime une page complète (sinon le contenu se reconstruisait
+        // pendant la transition et les animations se chevauchaient).
         let pg = self.pages.borrow().get(page).cloned();
-        if let Some(pg) = pg {
+        if let Some(pg) = &pg {
             if let Some(t) = pg.title(arg) {
                 self.set_page_name(&t);
             }
             pg.show(arg);
         }
+        self.switching.set(true);
+        self.win.set_current_page(page);
+        // Chaque page affiche son grand titre ; pas d'en-tête en double.
+        self.win.set_page_title("");
+        self.switching.set(false);
     }
 
     /// Nom de la page dans la barre de titre (« Thermobox · Salle 101 »,

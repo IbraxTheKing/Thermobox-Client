@@ -87,6 +87,7 @@ pub fn build() {
     let mark = HBoxLayout::with_spacing(16);
     let logo = ImageView::new();
     logo.set_minimum_size(64, 64);
+    logo.set_max_width(64);
     if let Some((w, h, px)) = ui::decode(include_bytes!("../../assets/logo.png"), 128) {
         logo.set_rgba(w, h, px);
     }

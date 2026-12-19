@@ -191,6 +191,7 @@ fn render() {
     v.add_widget(&t);
     // Points d'étape.
     let dots = Canvas::new();
+    dots.set_cursor(CursorShape::Default);
     dots.set_minimum_size(steps.len() as i32 * 16, 12);
     let n = steps.len();
     dots.on_draw(move |_, h| {

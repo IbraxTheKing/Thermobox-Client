@@ -33,6 +33,7 @@ fn brand(v: &VBoxLayout) {
     b.set_halign(Align::Center);
     let logo = ImageView::new();
     logo.set_minimum_size(72, 72);
+    logo.set_max_width(72);
     logo.set_halign(Align::Center);
     if let Some((w, h, px)) = ui::decode(include_bytes!("../../assets/logo.png"), 144) {
         logo.set_rgba(w, h, px);
@@ -129,6 +130,7 @@ impl Login {
         let typed = HBoxLayout::with_spacing(8);
         let typed_logo = ImageView::new();
         typed_logo.set_minimum_size(20, 20);
+        typed_logo.set_max_width(20);
         let typed_name = Label::styled("", TextStyle::Strong);
         typed.add_widget(&typed_logo);
         typed.add_widget(&typed_name);
@@ -259,6 +261,7 @@ impl Login {
             let head = HBoxLayout::with_spacing(8);
             let logo = ImageView::new();
             logo.set_minimum_size(18, 18);
+            logo.set_max_width(18);
             head.add_widget(&logo);
             let lv = logo.clone();
             ui::server_logo(&base, 18, move |img| lv.set_rgba(img.0, img.1, img.2.clone()));

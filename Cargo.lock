@@ -464,7 +464,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -929,7 +929,7 @@ dependencies = [
 [[package]]
 name = "nativeui"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#83bea034334e132e318aa18e5d3ecd1efb11461f"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
 dependencies = [
  "nativeui-backend-appkit",
  "nativeui-backend-gtk",
@@ -941,7 +941,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-appkit"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#83bea034334e132e318aa18e5d3ecd1efb11461f"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
 dependencies = [
  "block2",
  "dispatch2",
@@ -955,7 +955,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-gtk"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#83bea034334e132e318aa18e5d3ecd1efb11461f"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
 dependencies = [
  "gtk4",
  "libadwaita",
@@ -966,7 +966,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-winui"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#83bea034334e132e318aa18e5d3ecd1efb11461f"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
 dependencies = [
  "nativeui-platform",
  "windows-collections",
@@ -980,7 +980,7 @@ dependencies = [
 [[package]]
 name = "nativeui-core"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#83bea034334e132e318aa18e5d3ecd1efb11461f"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
 dependencies = [
  "nativeui-platform",
 ]
@@ -988,7 +988,7 @@ dependencies = [
 [[package]]
 name = "nativeui-platform"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#83bea034334e132e318aa18e5d3ecd1efb11461f"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
 
 [[package]]
 name = "num-traits"
@@ -2011,15 +2011,6 @@ name = "windows-sys"
 version = "0.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
-dependencies = [
- "windows-targets 0.52.6",
-]
-
-[[package]]
-name = "windows-sys"
-version = "0.59.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
 dependencies = [
  "windows-targets 0.52.6",
 ]
