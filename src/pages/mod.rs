@@ -13,6 +13,7 @@ pub mod profile;
 pub mod room;
 pub mod rooms;
 pub mod server;
+pub mod updates;
 
 thread_local! {
     static DASHBOARD: RefCell<Option<Rc<dashboard::Dashboard>>> = const { RefCell::new(None) };

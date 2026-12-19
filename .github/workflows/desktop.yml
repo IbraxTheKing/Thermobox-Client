@@ -1,0 +1,244 @@
+name: Desktop apps
+
+# The native client (NativeUI) for Windows, macOS and Linux, as the Tauri desktop apps of the
+# Angular client (its desktop.yml):
+#
+#   Windows  x64 installer (Inno Setup, for the current user, no administrator rights):
+#            -windows-x64-setup.exe, with the Windows App Runtime installer inside.
+#   macOS    universal (Apple silicon and Intel): ThermoBox.app in a .dmg, and in a .app.zip the
+#            app updates itself with. Signed ad hoc (right click › Ouvrir the first time) unless
+#            the APPLE_* secrets give a Developer ID certificate, then notarized too.
+#   Linux    x86_64, GTK 4 / libadwaita: .tar.gz (the app replaces its executable) and .deb.
+#
+# When:
+#   - a version published by hand (release: published), the files are added to it;
+#   - called by release.yml, prerelease.yml and nightly.yml with the tag they publish (a release
+#     created by a workflow starts no other workflow);
+#   - by hand (Actions › Desktop apps › Run workflow), with a tag to complete, or without one to
+#     only build;
+#   - a push or pull request touching the packaging: built only, the files kept a week in the
+#     run (the code itself is checked by ci.yml).
+#
+# Version of the app: the tag (26.12.0, 26.12.1-beta.1, 26.12.1-nightly.3…), written into it
+# (THERMOBOX_VERSION, build.rs); 0.0.0-dev.<run> otherwise.
+#
+# Updates from the app (src/update.rs): the job "Update manifest" writes the latest.json of the
+# release (scripts/update-manifest.sh): for each system its file, size and SHA-256, and its
+# Ed25519 signature when the repository has
+#   - the secret THERMOBOX_SIGNING_KEY: the private key (openssl genpkey -algorithm ed25519);
+#   - the variable THERMOBOX_UPDATER_PUBKEY: its public key, built into the app, which then
+#     refuses any file without a valid signature
+#     (openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | base64).
+
+on:
+  release:
+    types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        description: Version published (e.g. 26.12.1-nightly.4)
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the version to complete (empty = build only)
+        required: false
+  push:
+    branches: [main, dev]
+    paths: ['packaging/**', 'scripts/update-manifest.sh', '.github/workflows/desktop.yml']
+  pull_request:
+    branches: [main, dev]
+    paths: ['packaging/**', 'scripts/update-manifest.sh', '.github/workflows/desktop.yml']
+
+permissions:
+  contents: write          # add the files to the release
+
+concurrency:
+  group: desktop-${{ github.ref }}-${{ inputs.tag || github.event.release.tag_name || 'build' }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  desktop:
+    name: ${{ matrix.name }}
+    # The nightlies published by nightly.yml call this workflow themselves
+    if: github.event_name != 'release' || !contains(github.event.release.tag_name, 'nightly')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+          - name: Linux
+            # GTK 4.14 / libadwaita 1.5
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG || github.sha }}
+
+      - name: Version
+        id: version
+        run: |
+          if [ -n "$TAG" ]; then
+            version="${TAG#v}"
+          else
+            version="0.0.0-dev.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "THERMOBOX_VERSION=$version" >> "$GITHUB_ENV"
+          echo "Desktop app $version (${{ matrix.name }})"
+
+      - name: Key of the updates
+        env:
+          PUBKEY: ${{ vars.THERMOBOX_UPDATER_PUBKEY }}
+        run: |
+          if [ -n "$PUBKEY" ]; then
+            echo "THERMOBOX_UPDATER_PUBKEY=$PUBKEY" >> "$GITHUB_ENV"
+          else
+            echo "::notice::No THERMOBOX_UPDATER_PUBKEY variable: the app checks the SHA-256 of its updates, not their signature."
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}
+
+      - name: Libraries of Linux (GTK 4, libadwaita)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev librsvg2-common
+
+      - name: Build
+        run: |
+          case "${{ runner.os }}" in
+            macOS)
+              cargo build --release --locked --target aarch64-apple-darwin
+              cargo build --release --locked --target x86_64-apple-darwin
+              ;;
+            *)
+              cargo build --release --locked
+              ;;
+          esac
+
+      - name: Tests
+        if: runner.os == 'Linux'
+        run: cargo test --release --locked
+
+      # Windows App Runtime (WinUI 3), installed with the app when missing
+      - name: Windows App Runtime installer
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/windowsappruntimeinstall-x64.exe" \
+            https://aka.ms/windowsappsdk/2.7/latest/windowsappruntimeinstall-x64.exe
+          ls -l "$RUNNER_TEMP/windowsappruntimeinstall-x64.exe"
+
+      - name: Installer of Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          $runtime = "$env:RUNNER_TEMP\windowsappruntimeinstall-x64.exe"
+          $isccArgs = @(
+            "/DAppVersion=${{ steps.version.outputs.version }}",
+            "/DBinDir=$env:GITHUB_WORKSPACE\target\release",
+            "/DOutputDir=$env:GITHUB_WORKSPACE\deliverables"
+          )
+          if (Test-Path $runtime) { $isccArgs += "/DRuntime=$runtime" } else { Write-Output "::warning::Without the Windows App Runtime installer" }
+          & $iscc @isccArgs packaging\windows\thermobox.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Signing certificate of macOS
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_SIGNING_IDENTITY" ]; then
+            kc="$RUNNER_TEMP/build.keychain"
+            pw=$(openssl rand -hex 16)
+            echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security create-keychain -p "$pw" "$kc"
+            security set-keychain-settings -lut 21600 "$kc"
+            security unlock-keychain -p "$pw" "$kc"
+            security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$kc"
+            security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+            rm "$RUNNER_TEMP/cert.p12"
+            echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY" >> "$GITHUB_ENV"
+            if [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+              { echo "APPLE_ID=$APPLE_ID"; echo "APPLE_PASSWORD=$APPLE_PASSWORD"; echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"; } >> "$GITHUB_ENV"
+            else
+              echo "::notice::Signed with the Developer ID certificate, not notarized (APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID missing)."
+            fi
+          else
+            echo "::notice::No APPLE_CERTIFICATE / APPLE_SIGNING_IDENTITY secrets: signed ad hoc."
+          fi
+
+      - name: Files of macOS
+        if: runner.os == 'macOS'
+        run: |
+          bash packaging/macos/package.sh "${{ steps.version.outputs.version }}" \
+            target/aarch64-apple-darwin/release/thermobox \
+            target/x86_64-apple-darwin/release/thermobox \
+            deliverables
+
+      - name: Files of Linux
+        if: runner.os == 'Linux'
+        run: bash packaging/linux/package.sh "${{ steps.version.outputs.version }}" target/release/thermobox deliverables
+
+      - name: Keep the files
+        uses: actions/upload-artifact@v4
+        with:
+          name: thermobox-${{ steps.version.outputs.version }}-${{ matrix.name }}
+          path: deliverables/*
+          retention-days: 7
+
+      # --clobber: running the workflow again replaces the files instead of failing
+      - name: Add to the release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" deliverables/* --clobber
+
+  # latest.json of the release: for each system, its file, SHA-256 and signature. Written as soon
+  # as each system is built would race between the jobs: once here, after all of them.
+  manifest:
+    name: Update manifest
+    needs: desktop
+    if: always() && needs.desktop.result != 'skipped' && (inputs.tag || github.event.release.tag_name)
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - name: latest.json
+        env:
+          THERMOBOX_SIGNING_KEY: ${{ secrets.THERMOBOX_SIGNING_KEY }}
+        run: bash scripts/update-manifest.sh "$TAG"

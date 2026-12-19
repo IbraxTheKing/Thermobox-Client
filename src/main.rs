@@ -19,6 +19,7 @@ mod pages;
 mod store;
 mod theme;
 mod ui;
+mod update;
 mod views;
 
 use nativeui::prelude::*;
@@ -58,5 +59,6 @@ fn main() {
     pages::build_all();
     a.win.show();
     a.launch();
+    update::start();
     std::process::exit(app.exec());
 }

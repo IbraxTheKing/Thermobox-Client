@@ -1,0 +1,94 @@
+name: Stable
+
+# A stable version of the client, as the Angular client and the ThermoBox server publish theirs.
+# Two ways:
+#   - by hand on GitHub (Releases › Draft a new release, tag 26.12.1, notes written by hand):
+#     desktop.yml (release: published) builds the apps from the tag and adds them;
+#   - here (Actions › Stable › Run workflow): the next number of the rolling release
+#     (scripts/next-version.sh: 26.12.0 -> 26.12.1 in the same month, 27.01.0 in a new one),
+#     tagged on the branch chosen, the release created with its notes, then the apps built by
+#     desktop.yml (a release created by a workflow starts no other workflow).
+# The stable apps (channel Stable in Préférences › Mises à jour) are offered it at once.
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to publish
+        default: main
+        required: true
+      version:
+        description: Version (empty = the next one, e.g. 26.12.1)
+        required: false
+      notes:
+        description: Text at the top of the notes (optional; "## Migration" for the operations to plan)
+        required: false
+
+permissions:
+  contents: write          # create the tag and the release
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version
+        id: version
+        env:
+          BRANCH: ${{ inputs.branch }}
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          if ! git rev-parse -q --verify "origin/$BRANCH^{commit}" >/dev/null; then
+            echo "::error::Branch $BRANCH not found"
+            exit 1
+          fi
+          commit=$(git rev-parse "origin/$BRANCH")
+          tag="${REQUESTED#v}"
+          [ -n "$tag" ] || tag=$(bash scripts/next-version.sh)
+          if ! echo "$tag" | grep -Eq '^[0-9]{2}\.[0-9]{2}\.[0-9]+$'; then
+            echo "::error::$tag is not a stable version YY.MM.PATCH (e.g. 26.12.1)"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::$tag is already published."
+            exit 1
+          fi
+          last=$(git tag --list | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -V | tail -n1 || true)
+          if [ -n "$last" ] && [ "$(printf '%s\n%s\n' "$last" "$tag" | sort -V | tail -n1)" != "$tag" ]; then
+            echo "::error::$tag comes before the last stable $last."
+            exit 1
+          fi
+          echo "Last stable: ${last:-none}; $BRANCH ($commit) -> $tag"
+          {
+            echo "tag=$tag"
+            echo "commit=$commit"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          gh release create "$tag" \
+            --target "${{ steps.version.outputs.commit }}" \
+            --title "$tag" \
+            --notes "$NOTES" \
+            --generate-notes \
+            --latest
+
+  desktop:
+    needs: release
+    uses: ./.github/workflows/desktop.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    secrets: inherit

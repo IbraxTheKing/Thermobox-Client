@@ -92,6 +92,8 @@ pub struct Dashboard {
     sentence: RichText,
     sizes: Vec<PushButton>,
     update: ui::Banner,
+    /// Nouvelle version du client, installable depuis l'application.
+    client: ui::Banner,
     lights: HBoxLayout,
     light_buttons: RefCell<Vec<(RoomState, PushButton)>>,
     toolbar: HBoxLayout,
@@ -137,6 +139,11 @@ impl Dashboard {
         update.set_action(&tr("Voir"));
         update.set_visible(false);
         view.fill("update", &update.root);
+        let client = ui::Banner::new(StandardIcon::CloudDownload, "", "", Tone::Accent);
+        client.set_action(&tr("Installer et redémarrer"));
+        client.set_dismiss(&tr("Plus tard"));
+        client.set_visible(false);
+        view.fill("client-update", &client.root);
         let lights: HBoxLayout = view.get("lights");
         let toolbar: HBoxLayout = view.get("toolbar");
         let search: LineEdit = view.get("search");
@@ -159,6 +166,7 @@ impl Dashboard {
             sentence,
             sizes,
             update,
+            client,
             lights,
             light_buttons: RefCell::new(Vec::new()),
             toolbar,
@@ -216,6 +224,10 @@ impl Dashboard {
             }
         });
         me.update.action.clicked().connect(|_| crate::pages::server::open_tab("updates"));
+        me.client.action.clicked().connect(|_| crate::update::install());
+        me.client.dismiss.clicked().connect(|_| crate::update::dismiss());
+        let c = me.client.clone();
+        crate::update::on_change(move || client_banner(&c));
         me.devices.action.clicked().connect(|_| app().goto_top("rooms"));
         let m = me.clone();
         me.scale.changed.connect(move |_| {
@@ -350,6 +362,7 @@ impl Dashboard {
             b.set_foreground(if on { Some(theme::accent_shown()) } else { None });
         }
         self.update.paint();
+        self.client.paint();
         self.devices.paint();
 
         // Voyants (Panneau)
@@ -845,6 +858,11 @@ impl Dashboard {
     }
 
     fn update_notice(&self) {
+        client_banner(&self.client);
+        self.server_update_notice();
+    }
+
+    fn server_update_notice(&self) {
         let Some(s) = app().session() else { return };
         if !s.admin() {
             self.update.set_visible(false);
@@ -1757,4 +1775,24 @@ fn draw_scale(s: &ScaleState, w: f64, h: f64) -> Drawing {
     let _ = h;
     let _ = STATE_ORDER;
     d
+}
+
+/// Bandeau de la nouvelle version du client (comme l'aperçu du client Tauri).
+fn client_banner(b: &ui::Banner) {
+    use crate::update::Phase;
+    let Some(f) = crate::update::banner() else {
+        b.set_visible(false);
+        return;
+    };
+    b.set_title(&tr1("ThermoBox {0} est disponible", &f.version.tag));
+    let busy = crate::update::busy();
+    match crate::update::phase() {
+        Phase::Downloading(Some(p)) => b.set_text(&tr1("Téléchargement… {0} %", (p * 100.0).round() as i32)),
+        Phase::Downloading(None) => b.set_text(&tr("Téléchargement…")),
+        Phase::Installing => b.set_text(&tr("Installation : ThermoBox va redémarrer.")),
+        _ => b.set_text(&crate::update::error().unwrap_or_else(|| tr("Elle s'installe en quelques secondes, puis l'application redémarre."))),
+    }
+    b.set_action(&if busy { String::new() } else { tr("Installer et redémarrer") });
+    b.set_dismiss(&if busy { String::new() } else { tr("Plus tard") });
+    b.set_visible(true);
 }

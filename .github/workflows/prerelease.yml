@@ -1,0 +1,115 @@
+name: Alpha / Beta / RC
+
+# Same logic as the Angular client and the ThermoBox server (their prerelease.yml).
+# Started by hand (Actions › "Alpha / Beta / RC" › Run workflow): publishes an alpha, a beta or a
+# release candidate of the next version, built from the dev branch.
+#
+# Number (rolling release, scripts/next-version.sh): the version after the last stable, its patch
+# + 1 in the same month (26.12.0 -> 26.12.1), else YY.MM.0 of the new month; then -alpha.N,
+# -beta.N or -rc.N, N = the last of that type for this version + 1.
+# The pre-release is created first, then desktop.yml builds the Windows, macOS and Linux apps
+# with that version written into them and adds them to it, with the latest.json the apps update
+# themselves with (channel Alpha, Bêta or Nightly in Préférences › Mises à jour).
+
+on:
+  workflow_dispatch:
+    inputs:
+      type:
+        description: Type of prerelease
+        type: choice
+        options: [beta, rc, alpha]
+        default: beta
+        required: true
+      branch:
+        description: Branch to build
+        default: dev
+        required: true
+      notes:
+        description: Text added at the top of the notes (optional)
+        required: false
+
+permissions:
+  contents: write          # create the tag and the pre-release
+
+concurrency:
+  group: prerelease
+  cancel-in-progress: false
+
+jobs:
+  prerelease:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # every tag and every branch
+
+      - name: Version
+        id: version
+        env:
+          TYPE: ${{ inputs.type }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          if ! git rev-parse -q --verify "origin/$BRANCH^{commit}" >/dev/null; then
+            echo "::error::Branch $BRANCH not found"
+            exit 1
+          fi
+          commit=$(git rev-parse "origin/$BRANCH")
+
+          stable=$(git tag --list | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -V | tail -n1 || true)
+          base=$(bash scripts/next-version.sh)
+          pattern="^${base//./\\.}-${TYPE}[.-]([0-9]+)$"
+
+          if git rev-parse -q --verify "refs/tags/$base" >/dev/null; then
+            echo "::error::$base is already published as stable: no more $TYPE for this version."
+            exit 1
+          fi
+          # Order of the prereleases: alpha < beta < rc
+          case "$TYPE" in
+            alpha) later="beta rc" ;;
+            beta) later="rc" ;;
+            *) later="" ;;
+          esac
+          for l in $later; do
+            if git tag --list "${base}-${l}*" | grep -q .; then
+              echo "::warning::A $l of $base already exists: this $TYPE will come before it in the order of versions (the apps on the $l channel will not be offered it)."
+            fi
+          done
+
+          last=$(git tag --list "${base}-${TYPE}*" | sed -nE "s/${pattern}/\1/p" | sort -n | tail -n1 || true)
+          if [ -n "$last" ]; then
+            last_tag=$(git tag --list "${base}-${TYPE}.${last}" "${base}-${TYPE}-${last}" | head -n1)
+            if [ "$(git rev-list -n1 "$last_tag")" = "$commit" ]; then
+              echo "::error::$last_tag was already published from this commit of $BRANCH."
+              exit 1
+            fi
+          fi
+          tag="${base}-${TYPE}.$(( ${last:-0} + 1 ))"
+
+          echo "Last stable: ${stable:-none}; $BRANCH ($commit) -> $tag"
+          {
+            echo "tag=$tag"
+            echo "commit=$commit"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          gh release create "$tag" \
+            --target "${{ steps.version.outputs.commit }}" \
+            --prerelease \
+            --title "$tag" \
+            --notes "$NOTES" \
+            --generate-notes
+
+  # Windows, macOS and Linux apps, added to the same pre-release
+  desktop:
+    needs: prerelease
+    uses: ./.github/workflows/desktop.yml
+    with:
+      tag: ${{ needs.prerelease.outputs.tag }}
+    secrets: inherit

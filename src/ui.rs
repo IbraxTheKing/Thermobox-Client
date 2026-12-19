@@ -482,6 +482,8 @@ pub struct Banner {
     title: Label,
     text: Label,
     pub action: PushButton,
+    /// Second bouton (« Plus tard »), caché par défaut.
+    pub dismiss: PushButton,
     tone: std::rc::Rc<std::cell::Cell<Tone>>,
 }
 
@@ -508,8 +510,13 @@ impl Banner {
         action.set_valign(Align::Center);
         action.set_visible(false);
         row.add_widget(&action);
+        let dismiss = PushButton::new("");
+        dismiss.set_style(ButtonStyle::Link);
+        dismiss.set_valign(Align::Center);
+        dismiss.set_visible(false);
+        row.add_widget(&dismiss);
         root.set_layout(&row);
-        let b = Self { root, icon, title, text, action, tone: std::rc::Rc::new(std::cell::Cell::new(tone)) };
+        let b = Self { root, icon, title, text, action, dismiss, tone: std::rc::Rc::new(std::cell::Cell::new(tone)) };
         b.paint();
         b
     }
@@ -524,6 +531,10 @@ impl Banner {
     pub fn set_action(&self, label: &str) {
         self.action.set_text(label);
         self.action.set_visible(!label.is_empty());
+    }
+    pub fn set_dismiss(&self, label: &str) {
+        self.dismiss.set_text(label);
+        self.dismiss.set_visible(!label.is_empty());
     }
     pub fn set_visible(&self, v: bool) {
         self.root.set_visible(v);
@@ -557,5 +568,6 @@ impl Banner {
         self.text.set_foreground(Some(ink.with_alpha(220)));
         self.icon.set_foreground(Some(ink));
         self.action.set_foreground(Some(ink));
+        self.dismiss.set_foreground(Some(ink));
     }
 }

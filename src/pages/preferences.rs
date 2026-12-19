@@ -22,6 +22,8 @@ pub struct Preferences {
     swatches: RefCell<Vec<(String, Canvas)>>,
     /// Onglet : 0 tout, 1 apparence, 2 utilitaire, 3 notifications, 4 divers.
     tab: Cell<usize>,
+    /// État des mises à jour du client (refait à chaque changement).
+    updates: RefCell<Option<VBoxLayout>>,
     _view: View,
 }
 
@@ -46,6 +48,7 @@ pub fn build() {
         body: view.get("body"),
         swatches: RefCell::new(Vec::new()),
         tab: Cell::new(0),
+        updates: RefCell::new(None),
         _view: view,
     });
     PAGE.with(|p| *p.borrow_mut() = Some(me.clone()));
@@ -53,6 +56,11 @@ pub fn build() {
     app().app.appearance_changed().connect(|_| {
         if let Some(p) = PAGE.with(|p| p.borrow().clone()) {
             p.redraw_swatches();
+        }
+    });
+    crate::update::on_change(|| {
+        if let Some(b) = page().updates.borrow().as_ref() {
+            crate::pages::updates::fill(b);
         }
     });
     app().register("preferences", &tr("Préférences"), &me.root, me.clone());
@@ -136,6 +144,7 @@ impl Preferences {
     fn render(&self) {
         self.body.clear();
         self.swatches.borrow_mut().clear();
+        *self.updates.borrow_mut() = None;
         // Onglets : tout, ou une seule section.
         let t = self.tab.get();
         if t == 0 || t == 1 {
@@ -148,6 +157,7 @@ impl Preferences {
             self.notifications();
         }
         if t == 0 || t == 4 {
+            self.updates();
             self.misc();
         }
     }
@@ -467,6 +477,56 @@ impl Preferences {
                 Some(&seg),
             ));
         }
+        self.body.add_widget(&card);
+    }
+
+    // ── Mises à jour du client ──
+
+    fn updates(&self) {
+        let (card, v) = ui::panel(&tr("Mises à jour"));
+        let state = VBoxLayout::with_spacing(8);
+        crate::pages::updates::fill(&state);
+        v.add_widget(&state);
+        *self.updates.borrow_mut() = Some(state);
+
+        v.add_widget(&Separator::new());
+        // Canal : jusqu'à quel type de préversion proposer.
+        use crate::update::Kind;
+        let kinds = [Kind::Stable, Kind::Beta, Kind::Alpha, Kind::Nightly];
+        let labels: Vec<String> = kinds.iter().map(|k| crate::pages::updates::channel_name(*k)).collect();
+        let current = match crate::update::channel() {
+            Kind::Stable => 0,
+            Kind::Rc | Kind::Beta => 1,
+            Kind::Alpha => 2,
+            Kind::Nightly => 3,
+        };
+        let seg = segmented(&labels, current, move |i| {
+            let k = kinds[i.min(kinds.len() - 1)];
+            change(|p| p.update_channel = Some(k.key().to_string()));
+            crate::update::channel_changed();
+        });
+        v.add_widget(&row(
+            StandardIcon::Download,
+            &tr("Canal"),
+            &tr("Stable : les versions publiées. Bêta : aussi les bêtas et les RC. Alpha : aussi les alphas. Nightly : chaque nuit, la version en cours de développement."),
+            None,
+            Some(&seg),
+        ));
+        let auto = Switch::new(app().prefs.borrow().update_check);
+        auto.toggled().connect(|on| {
+            let on = *on;
+            change(|p| p.update_check = on);
+            if on {
+                crate::update::check(false);
+            }
+        });
+        v.add_widget(&row(
+            StandardIcon::Refresh,
+            &tr("Rechercher automatiquement"),
+            &tr("Au démarrage puis une fois par jour, sur GitHub"),
+            None,
+            Some(&auto),
+        ));
         self.body.add_widget(&card);
     }
 
