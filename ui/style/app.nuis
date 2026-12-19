@@ -75,3 +75,6 @@ HBox.loading { spacing: 10; padding: 24 8; align: center; }
 
 // Erreur sous un champ (cachée tant qu'elle est vide : le code la montre).
 Label.field-error { text-style: caption; tone: error; visible: false; wrap: true; }
+
+// Onglets d'une page (Préférences, Gestion…).
+Segmented.page-tabs { align: start center; }
