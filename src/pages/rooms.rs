@@ -18,7 +18,8 @@ use crate::model::{self, Index};
 use crate::ui;
 
 pub struct Rooms {
-    root: ui::PageRoot,
+    root: ScrollArea,
+    _view: View,
     title: Label,
     help: Label,
     add: PushButton,
@@ -48,60 +49,24 @@ fn page() -> Rc<Rooms> {
 }
 
 pub fn build() {
-    let root = ui::page_root(-1);
-    let b = &root.body;
-    let head = HBoxLayout::with_spacing(10);
-    let titles = VBoxLayout::with_spacing(2);
-    let eyebrow = Label::styled(&tr("Organisation"), TextStyle::Caption);
-    eyebrow.set_tone(Tone::Accent);
-    titles.add_widget(&eyebrow);
-    let title = Label::styled(&tr("Bâtiments et salles"), TextStyle::LargeTitle);
-    titles.add_widget(&title);
-    let help = ui::dim("");
-    titles.add_widget(&help);
-    titles.set_hexpand(true);
-    head.add_widget(&titles);
-    let table = ui::button(StandardIcon::List, &tr("Gérer en tableau"), ButtonStyle::Tonal);
-    table.set_valign(Align::Start);
-    head.add_widget(&table);
-    let add = ui::button(StandardIcon::Add, &tr("Nouveau bâtiment"), ButtonStyle::Accent);
-    add.set_valign(Align::Start);
-    head.add_widget(&add);
-    b.add_widget(&head);
-
-    let search = LineEdit::search();
-    search.set_placeholder_text(&tr("Rechercher un bâtiment, un étage, une salle…"));
-    b.add_widget(&search);
-
-    let split = HBoxLayout::with_spacing(16);
-    let (tree_card, tv) = ui::panel("");
-    let tree = TreeView::new();
-    tree.set_vexpand(true);
-    tree.set_minimum_size(380, 420);
-    tv.add_widget(&tree);
-    tree_card.set_hexpand(true);
-    split.add_widget(&tree_card);
-    let (detail_card, side_v) = ui::panel("");
-    detail_card.set_fixed_width(340);
-    detail_card.set_valign(Align::Start);
-    let side_tabs = SegmentedControl::new(&[&tr("Détail"), &tr("Non rattachés")]);
-    side_tabs.set_current_index(Some(0));
-    side_v.add_widget(&side_tabs);
-    let side = StackedWidget::new();
-    let detail = VBoxLayout::with_spacing(12);
-    side.add_widget(&detail);
-    let loose_box = VBoxLayout::with_spacing(8);
-    loose_box.add_widget(&ui::dim(&tr("Glisse-les sur un bâtiment, un étage ou une salle. Garde-le au-dessus d'un élément replié pour l'ouvrir.")));
-    let loose = TreeView::new();
-    loose.set_minimum_size(280, 320);
-    loose_box.add_widget(&loose);
-    side.add_widget(&loose_box);
-    side_v.add_widget(&side);
-    split.add_widget(&detail_card);
-    b.add_widget(&split);
+    let view = crate::views::view(nativeui::include_ui!("ui/views/rooms.nuiv"));
+    let root: ScrollArea = view.get("root");
+    let title: Label = view.get("title");
+    let help: Label = view.get("help");
+    let add: PushButton = view.get("add");
+    let table: PushButton = view.get("table");
+    let search: LineEdit = view.get("search");
+    let tree: TreeView = view.get("tree");
+    let loose: TreeView = view.get("loose");
+    let side_tabs: SegmentedControl = view.get("side-tabs");
+    let side: StackedWidget = view.get("side");
+    let detail: VBoxLayout = view.get("detail");
+    let detail_card: Card = view.get("side-card");
+    let detail_card = crate::app::any(&detail_card);
 
     let me = Rc::new(Rooms {
         root,
+        _view: view,
         title,
         help,
         add,
@@ -153,7 +118,7 @@ pub fn build() {
     });
     me.loose.item_activated().connect(|id| app().open_room(*id as i64));
     me.side_tabs.current_index_changed().connect(|i| page().side.set_current_index(i.unwrap_or(0)));
-    app().register("rooms", &tr("Bâtiments et salles"), &me.root.scroll, me.clone());
+    app().register("rooms", &tr("Bâtiments et salles"), &me.root, me.clone());
 }
 
 impl Page for Rooms {
