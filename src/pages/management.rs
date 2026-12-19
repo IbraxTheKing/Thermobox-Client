@@ -36,7 +36,8 @@ struct RoomFilters {
 }
 
 pub struct Management {
-    root: ui::PageRoot,
+    root: ScrollArea,
+    _view: View,
     tabs: SegmentedControl,
     actions: HBoxLayout,
     body: VBoxLayout,
@@ -69,24 +70,15 @@ fn page() -> Rc<Management> {
 }
 
 pub fn build() {
-    let root = ui::page_root(-1);
-    let b = &root.body;
-    let head = HBoxLayout::with_spacing(10);
-    let title = Label::styled(&tr("Gestion des salles"), TextStyle::LargeTitle);
-    title.set_hexpand(true);
-    head.add_widget(&title);
-    let actions = HBoxLayout::with_spacing(8);
-    head.add_widget(&actions);
-    b.add_widget(&head);
-    let tabs = SegmentedControl::new(&[&tr("Salles"), &tr("Accès")]);
-    tabs.set_current_index(Some(0));
-    tabs.set_halign(Align::Start);
-    b.add_widget(&tabs);
-    let body = VBoxLayout::with_spacing(12);
-    b.add_widget(&body);
-    b.add_stretch();
+    let view = crate::views::view(nativeui::include_ui!("ui/views/management.nuiv"));
+    let root: ScrollArea = view.get("root");
+    let title: Label = view.get("title");
+    let actions: HBoxLayout = view.get("actions");
+    let tabs: SegmentedControl = view.get("tabs");
+    let body: VBoxLayout = view.get("body");
     let me = Rc::new(Management {
         root,
+        _view: view,
         tabs,
         actions,
         body,
@@ -114,7 +106,7 @@ pub fn build() {
             p.load_access();
         }
     });
-    app().register("management", &tr("Gérer"), &me.root.scroll, me.clone());
+    app().register("management", &tr("Gérer"), &me.root, me.clone());
 }
 
 impl Page for Management {

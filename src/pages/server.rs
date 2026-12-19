@@ -26,7 +26,8 @@ const AUDIT_PAGE: usize = 30;
 const METRICS_KEPT: usize = 100;
 
 pub struct Server {
-    root: ui::PageRoot,
+    root: ScrollArea,
+    _view: View,
     logo: ImageView,
     title: Label,
     tabs: SegmentedControl,
@@ -57,29 +58,15 @@ pub fn open_tab(t: &str) {
 }
 
 pub fn build() {
-    let root = ui::page_root(-1);
-    let b = &root.body;
-    let eyebrow = Label::styled(&tr("Administration"), TextStyle::Caption);
-    eyebrow.set_tone(Tone::Accent);
-    b.add_widget(&eyebrow);
-    let head = HBoxLayout::with_spacing(12);
-    let logo = ImageView::new();
-    logo.set_minimum_size(36, 36);
-    logo.set_max_width(36);
-    logo.set_valign(Align::Center);
-    head.add_widget(&logo);
-    let title = Label::styled(&tr("Serveur"), TextStyle::LargeTitle);
-    head.add_widget(&title);
-    b.add_widget(&head);
-    let tabs = SegmentedControl::new(&[&tr("Réglages"), &tr("Mises à jour"), &tr("Journal"), &tr("Ressources")]);
-    tabs.set_current_index(Some(0));
-    tabs.set_halign(Align::Start);
-    b.add_widget(&tabs);
-    let body = VBoxLayout::with_spacing(16);
-    b.add_widget(&body);
-    b.add_stretch();
+    let view = crate::views::view(nativeui::include_ui!("ui/views/server.nuiv"));
+    let root: ScrollArea = view.get("root");
+    let logo: ImageView = view.get("logo");
+    let title: Label = view.get("title");
+    let tabs: SegmentedControl = view.get("tabs");
+    let body: VBoxLayout = view.get("body");
     let me = Rc::new(Server {
         root,
+        _view: view,
         logo,
         title,
         tabs,
@@ -106,7 +93,7 @@ pub fn build() {
             page().poll_metrics();
         }
     });
-    app().register("server", &tr("Serveur"), &me.root.scroll, me.clone());
+    app().register("server", &tr("Serveur"), &me.root, me.clone());
 }
 
 impl Page for Server {

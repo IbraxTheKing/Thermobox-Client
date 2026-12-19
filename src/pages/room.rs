@@ -30,7 +30,8 @@ const MAX_CURVES: usize = 12;
 const TILES: usize = 48;
 
 pub struct RoomPage {
-    root: ui::PageRoot,
+    root: ScrollArea,
+    _view: View,
     body: VBoxLayout,
     id: Cell<Option<i64>>,
     detail: RefCell<Option<DetailElement>>,
@@ -60,12 +61,12 @@ fn page() -> Rc<RoomPage> {
 }
 
 pub fn build() {
-    let root = ui::page_root(1100);
-    let body = VBoxLayout::with_spacing(18);
-    root.body.add_widget(&body);
-    root.body.add_stretch();
+    let view = crate::views::view(nativeui::include_ui!("ui/views/room.nuiv"));
+    let root: ScrollArea = view.get("root");
+    let body: VBoxLayout = view.get("body");
     let me = Rc::new(RoomPage {
         root,
+        _view: view,
         body,
         id: Cell::new(None),
         detail: RefCell::new(None),
@@ -84,7 +85,7 @@ pub fn build() {
         device_cells: RefCell::new(Vec::new()),
     });
     PAGE_REF.with(|p| *p.borrow_mut() = Some(me.clone()));
-    app().register("room", &tr("Salle"), &me.root.scroll, me.clone());
+    app().register("room", &tr("Salle"), &me.root, me.clone());
 }
 
 impl Page for RoomPage {

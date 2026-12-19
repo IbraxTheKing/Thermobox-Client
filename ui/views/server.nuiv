@@ -1,0 +1,15 @@
+<!-- Serveur : réglages, mises à jour, journal, ressources. -->
+<ScrollArea id="root" class="page">
+  <VBox>
+    <VBox class="page-body">
+      <Label class="eyebrow">Administration</Label>
+      <HBox class="page-head">
+        <Image id="logo" min-width="36" min-height="36" max-width="36" v-align="center"/>
+        <Label id="title" class="page-title">Serveur</Label>
+      </HBox>
+      <Segmented id="tabs" class="page-tabs" items="Réglages;Mises à jour;Journal;Ressources" selected="0"/>
+      <VBox id="body" spacing="16"/>
+      <Spacer/>
+    </VBox>
+  </VBox>
+</ScrollArea>

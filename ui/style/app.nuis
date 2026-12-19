@@ -111,3 +111,6 @@ VBox.brand > * { align: center start; }
 Label.brand-name { text-style: large-title; }
 HBox.auth-corner { spacing: 8; align: center start; }
 Label.centered { align: center start; }
+
+// ── Page d'une salle / d'un boîtier ─────────────────────────────────────
+VBox.room-body { spacing: 18; }
