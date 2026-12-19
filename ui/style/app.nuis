@@ -78,3 +78,14 @@ Label.field-error { text-style: caption; tone: error; visible: false; wrap: true
 
 // Onglets d'une page (Préférences, Gestion…).
 Segmented.page-tabs { align: start center; }
+
+// Chiffres en tête de page (Historique, boîtier).
+Grid.stats { column-spacing: 12; row-spacing: 12; }
+HBox.card-head { spacing: 10; }
+Icon.section-icon { tone: accent; icon-size: 16; v-align: center; }
+HBox.toolbar { spacing: 10; }
+Grid.data-table { column-spacing: 18; row-spacing: 6; }
+Card.stat > VBox { spacing: 4; }
+HBox.stat-label { spacing: 6; }
+HBox.stat-label > Icon { tone: dim; icon-size: 14; v-align: center; }
+Label.stat-value { text-style: title; }

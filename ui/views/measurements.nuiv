@@ -1,0 +1,36 @@
+<!-- Températures / Historique : chiffres du moment, courbes, tableau. -->
+<ScrollArea id="root" class="page">
+  <VBox>
+    <VBox class="page-body">
+      <HBox class="page-head">
+        <VBox class="page-titles">
+          <Label id="eyebrow" class="eyebrow">Toutes les salles</Label>
+          <Label id="title" class="page-title">Températures</Label>
+        </VBox>
+        <Button id="refresh" icon="refresh" button-style="tonal" tooltip="Actualiser" v-align="end"/>
+      </HBox>
+
+      <Grid id="stats" class="stats" homogeneous="true"/>
+
+      <Card class="panel">
+        <VBox>
+          <HBox class="card-head">
+            <Icon icon="chart" class="section-icon"/>
+            <Label class="panel-title" h-expand="true">Courbes</Label>
+            <Segmented id="periods" items="24 h;7 j;30 j" selected="0"/>
+          </HBox>
+          <HBox class="toolbar">
+            <Segmented id="by" items="Salles;Bâtiments" selected="0"/>
+            <ComboBox id="building"/>
+            <Spacer/>
+            <Button id="csv" icon="download" button-style="flat" tooltip="Les points de la période, une colonne par courbe">Exporter (CSV)</Button>
+          </HBox>
+          <Slot id="chart"/>
+          <Label class="dim">Moyenne des boîtiers sur la période. Coche ou décoche une ligne du tableau pour afficher ou masquer sa courbe.</Label>
+          <Grid id="table" class="data-table"/>
+          <Button id="more" icon="chevron-down" button-style="flat" h-align="center" visible="false"/>
+        </VBox>
+      </Card>
+    </VBox>
+  </VBox>
+</ScrollArea>
