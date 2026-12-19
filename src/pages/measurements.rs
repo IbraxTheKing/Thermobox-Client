@@ -34,7 +34,9 @@ struct Row {
 }
 
 pub struct Measurements {
-    root: ui::PageRoot,
+    root: ScrollArea,
+    eyebrow: Label,
+    _view: View,
     title: Label,
     stats: GridLayout,
     periods: SegmentedControl,
@@ -66,56 +68,26 @@ fn page() -> Rc<Measurements> {
 }
 
 pub fn build() {
-    let root = ui::page_root(-1);
-    let b = &root.body;
-    let head = HBoxLayout::with_spacing(10);
-    let title = Label::styled(&tr("Températures"), TextStyle::LargeTitle);
-    title.set_hexpand(true);
-    head.add_widget(&title);
-    let refresh = ui::icon_button(StandardIcon::Refresh, &tr("Actualiser"));
-    refresh.set_style(ButtonStyle::Tonal);
-    head.add_widget(&refresh);
-    b.add_widget(&head);
-
-    let stats = GridLayout::new();
-    stats.set_homogeneous(true);
-    stats.set_horizontal_spacing(12);
-    b.add_widget(&stats);
-
-    // Courbes
-    let (card, v) = ui::panel("");
-    let bar = HBoxLayout::with_spacing(10);
-    let ct = Label::styled(&tr("Courbes"), TextStyle::Heading);
-    ct.set_hexpand(true);
-    bar.add_widget(&ct);
-    let periods = SegmentedControl::new(&["24 h", &tr("7 j"), &tr("30 j")]);
-    periods.set_current_index(Some(0));
-    bar.add_widget(&periods);
-    let by = SegmentedControl::new(&[&tr("Salles"), &tr("Bâtiments")]);
-    by.set_current_index(Some(0));
-    bar.add_widget(&by);
-    let building = ComboBox::new(&[]);
-    bar.add_widget(&building);
-    let csv = ui::button(StandardIcon::Download, &tr("Exporter (CSV)"), ButtonStyle::Flat);
-    csv.set_tool_tip(&tr("Les points de la période, une colonne par courbe"));
-    bar.add_widget(&csv);
-    v.add_widget(&bar);
+    let view = crate::views::view(nativeui::include_ui!("ui/views/measurements.nuiv"));
+    let title: Label = view.get("title");
+    let refresh: PushButton = view.get("refresh");
+    let stats: GridLayout = view.get("stats");
+    let periods: SegmentedControl = view.get("periods");
+    let by: SegmentedControl = view.get("by");
+    let building: ComboBox = view.get("building");
+    let csv: PushButton = view.get("csv");
     let chart = chart::LineChart::new(340);
     chart.set_empty_text(&tr("Chargement…"));
-    v.add_widget(&chart);
-    v.add_widget(&ui::dim(&tr("Coche ou décoche une ligne du tableau pour afficher ou masquer sa courbe.")));
-    let table = GridLayout::new();
-    table.set_horizontal_spacing(18);
-    table.set_vertical_spacing(6);
-    v.add_widget(&table);
-    let more = ui::button(StandardIcon::ChevronDown, "", ButtonStyle::Flat);
-    more.set_halign(Align::Center);
-    more.set_visible(false);
-    v.add_widget(&more);
-    b.add_widget(&card);
+    view.fill("chart", &chart);
+    let table: GridLayout = view.get("table");
+    let more: PushButton = view.get("more");
+    let root: ScrollArea = view.get("root");
+    let eyebrow: Label = view.get("eyebrow");
 
     let me = Rc::new(Measurements {
         root,
+        eyebrow,
+        _view: view,
         title,
         stats,
         periods,
@@ -165,7 +137,7 @@ pub fn build() {
         p.ensure_curves();
         p.render_table();
     });
-    app().register("measurements", &tr("Températures"), &me.root.scroll, me.clone());
+    app().register("measurements", &tr("Températures"), &me.root, me.clone());
 }
 
 impl Page for Measurements {
@@ -208,6 +180,7 @@ impl Measurements {
     fn render(&self) {
         let a = app();
         self.title.set_text(if a.home() { tr("Historique") } else { tr("Températures") });
+        self.eyebrow.set_text(if self.by_building.get() { tr("Tous les bâtiments") } else { tr("Toutes les salles") });
         let Some(tree) = a.tree() else { return };
         let ix = Index::new(&tree);
 
@@ -251,15 +224,17 @@ impl Measurements {
         let coldest = with.iter().min_by(|a, b| a.temperature.partial_cmp(&b.temperature).unwrap());
         let off = rooms.iter().filter(|r| RoomState::of(r.temperature, r.setpoint_value()).off_setpoint()).count();
         let tile = |col: i32, icon: StandardIcon, title: &str, value: String, note: String| {
+            // Case de chiffre (classes `panel stat` du style).
             let c = Card::new();
-            let v = VBoxLayout::with_spacing(4);
-            let h = HBoxLayout::with_spacing(6);
-            let i = Icon::sized(icon, 14);
-            i.set_tone(Tone::Dim);
-            h.add_widget(&i);
+            c.set_class("panel", true);
+            c.set_class("stat", true);
+            let v = VBoxLayout::new();
+            let h = HBoxLayout::new();
+            h.set_class("stat-label", true);
+            h.add_widget(&Icon::new(icon));
             h.add_widget(&ui::dim(title));
             v.add_widget(&h);
-            v.add_widget(&Label::styled(&value, TextStyle::Title));
+            v.add_widget(&ui::text(&value, "stat-value"));
             v.add_widget(&ui::dim(&note));
             c.set_layout(&v);
             self.stats.add_widget(&c, 0, col);

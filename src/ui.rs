@@ -17,34 +17,41 @@ pub struct PageRoot {
     pub body: VBoxLayout,
 }
 
+/// Racine d'une page sans vue `.nuiv` (classes `page` / `page-body` du
+/// style) ; les pages décrites par une vue ont la même structure.
 pub fn page_root(max_width: i32) -> PageRoot {
     let scroll = ScrollArea::new();
-    let body = VBoxLayout::with_spacing(16);
-    body.set_contents_margins(24, 16, 24, 32);
+    scroll.set_class("page", true);
+    let body = VBoxLayout::new();
+    body.set_class("page-body", true);
+    // La colonne de lecture centrée dans une boîte pleine largeur : posée
+    // directement dans la zone défilante, WinUI la centrait sur une
+    // largeur fausse (contenu décalé à droite et coupé).
+    let outer = VBoxLayout::new();
+    outer.set_hexpand(true);
+    outer.add_widget(&body);
     if max_width > 0 {
+        body.set_class("narrow", true);
         body.set_max_width(max_width);
-        // La colonne de lecture centrée dans une boîte pleine largeur : posée
-        // directement dans la zone défilante, WinUI la centrait sur une
-        // largeur fausse (contenu décalé à droite et coupé).
-        let outer = VBoxLayout::with_spacing(0);
-        outer.set_hexpand(true);
-        outer.add_widget(&body);
-        scroll.set_widget(&outer);
-    } else {
-        scroll.set_widget(&body);
     }
+    scroll.set_widget(&outer);
     PageRoot { scroll, body }
+}
+
+/// Texte d'une classe du style (`dim`, `lead`, `eyebrow`…).
+pub fn text(text: &str, class: &str) -> Label {
+    let l = Label::new(text);
+    l.set_class(class, true);
+    l
 }
 
 pub fn label(text: &str, style: TextStyle) -> Label {
     Label::styled(text, style)
 }
 
-pub fn dim(text: &str) -> Label {
-    let l = Label::styled(text, TextStyle::Caption);
-    l.set_tone(Tone::Dim);
-    l.set_word_wrap(true);
-    l
+/// Texte secondaire (classe `dim` : légende, ton atténué, retour à la ligne).
+pub fn dim(t: &str) -> Label {
+    text(t, "dim")
 }
 
 pub fn wrap(text: &str) -> Label {
@@ -53,43 +60,43 @@ pub fn wrap(text: &str) -> Label {
     l
 }
 
-/// Titre de section suivi de son contenu, dans une carte.
+/// Titre de section suivi de son contenu, dans une carte (classe `panel`).
 pub fn panel(title: &str) -> (Any, VBoxLayout) {
     let card = Card::new();
-    let v = VBoxLayout::with_spacing(12);
+    card.set_class("panel", true);
+    let v = VBoxLayout::new();
     if !title.is_empty() {
-        v.add_widget(&Label::styled(title, TextStyle::Heading));
+        v.add_widget(&text(title, "panel-title"));
     }
     card.set_layout(&v);
     (any(&card), v)
 }
 
-/// Titre de section hors carte.
+/// Titre de section hors carte (classe `section`).
 pub fn section_title(title: &str) -> Label {
-    let l = Label::styled(title, TextStyle::Heading);
-    l.set_margins(Margins { left: 0, top: 8, right: 0, bottom: 0 });
-    l
+    text(title, "section")
 }
 
-/// Ligne « libellé (aide) ……… contrôle », façon réglages.
+/// Ligne « libellé (aide) ……… contrôle », façon réglages (`setting-row`).
 pub fn setting_row(title: &str, hint: &str, control: &impl Widget) -> HBoxLayout {
-    let row = HBoxLayout::with_spacing(16);
-    let text = VBoxLayout::with_spacing(2);
-    text.add_widget(&Label::new(title));
+    let row = HBoxLayout::new();
+    row.set_class("setting-row", true);
+    let t = VBoxLayout::new();
+    t.add_widget(&Label::new(title));
     if !hint.is_empty() {
-        text.add_widget(&dim(hint));
+        t.add_widget(&dim(hint));
     }
-    text.set_hexpand(true);
-    row.add_widget(&text);
+    row.add_widget(&t);
     control.set_valign(Align::Center);
     row.add_widget(control);
     row
 }
 
-/// Champ de formulaire : libellé au-dessus, aide en dessous.
+/// Champ de formulaire : libellé au-dessus, aide en dessous (`field`).
 pub fn field(title: &str, control: &impl Widget, hint: &str) -> VBoxLayout {
-    let v = VBoxLayout::with_spacing(4);
-    v.add_widget(&Label::styled(title, TextStyle::Strong));
+    let v = VBoxLayout::new();
+    v.set_class("field", true);
+    v.add_widget(&text(title, "field-title"));
     control.set_hexpand(true);
     v.add_widget(control);
     if !hint.is_empty() {
@@ -105,34 +112,26 @@ pub fn message(title: &str, text: &str, tone: Tone) -> InfoBar {
     m
 }
 
-/// État vide d'une liste.
-pub fn empty_state(icon: StandardIcon, title: &str, text: &str) -> VBoxLayout {
-    let v = VBoxLayout::with_spacing(8);
-    v.set_contents_margins(16, 40, 16, 40);
-    let i = Icon::sized(icon, 40);
-    i.set_tone(Tone::Dim);
-    i.set_halign(Align::Center);
-    v.add_widget(&i);
-    let t = Label::styled(title, TextStyle::Heading);
-    t.set_halign(Align::Center);
-    v.add_widget(&t);
-    if !text.is_empty() {
-        let d = dim(text);
-        d.set_halign(Align::Center);
-        v.add_widget(&d);
+/// État vide d'une liste (`empty-state`).
+pub fn empty_state(icon: StandardIcon, title: &str, t: &str) -> VBoxLayout {
+    let v = VBoxLayout::new();
+    v.set_class("empty-state", true);
+    v.add_widget(&Icon::new(icon));
+    v.add_widget(&text(title, "empty-title"));
+    if !t.is_empty() {
+        v.add_widget(&dim(t));
     }
     v
 }
 
-/// Chargement en cours.
-pub fn loading(text: &str) -> HBoxLayout {
-    let h = HBoxLayout::with_spacing(10);
-    h.set_contents_margins(8, 24, 8, 24);
-    h.set_halign(Align::Center);
+/// Chargement en cours (`loading`).
+pub fn loading(t: &str) -> HBoxLayout {
+    let h = HBoxLayout::new();
+    h.set_class("loading", true);
     let s = Spinner::new();
     s.set_active(true);
     h.add_widget(&s);
-    h.add_widget(&dim(text));
+    h.add_widget(&dim(t));
     h
 }
 

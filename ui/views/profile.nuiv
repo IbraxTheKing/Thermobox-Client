@@ -1,0 +1,61 @@
+<!-- Mon profil : identité, mot de passe, suppression du compte. -->
+<ScrollArea id="root" class="page">
+  <VBox>
+    <VBox class="page-body narrow" max-width="640">
+      <HBox id="head" class="page-head" spacing="14">
+        <VBox class="page-titles" v-align="center">
+          <Label id="eyebrow" class="eyebrow"/>
+          <Label class="page-title">Mon profil</Label>
+        </VBox>
+      </HBox>
+
+      <Card class="panel">
+        <VBox>
+          <VBox class="field">
+            <Label class="field-title">Nom d'utilisateur</Label>
+            <LineEdit id="username"/>
+            <Label id="username-error" class="field-error"/>
+          </VBox>
+          <HBox spacing="12" homogeneous="true">
+            <VBox class="field">
+              <Label class="field-title">Prénom</Label>
+              <LineEdit id="first"/>
+            </VBox>
+            <VBox class="field">
+              <Label class="field-title">Nom</Label>
+              <LineEdit id="last"/>
+            </VBox>
+          </HBox>
+          <VBox class="field">
+            <Label class="field-title">Adresse e-mail</Label>
+            <LineEdit id="email" placeholder="nom@exemple.fr"/>
+            <Label id="email-error" class="field-error"/>
+          </VBox>
+          <Label id="role" class="dim"/>
+          <VBox class="field">
+            <Label class="field-title">Nouveau mot de passe (laisser vide pour ne pas changer)</Label>
+            <PasswordField id="password"/>
+            <Label id="password-error" class="field-error"/>
+          </VBox>
+          <VBox class="field">
+            <Label class="field-title">Confirmation</Label>
+            <PasswordField id="confirmation"/>
+          </VBox>
+          <HBox class="actions">
+            <Button id="save" icon="check" button-style="accent">Enregistrer</Button>
+            <Spacer/>
+          </HBox>
+        </VBox>
+      </Card>
+
+      <Card class="panel danger">
+        <VBox>
+          <Label class="panel-title">Zone de danger</Label>
+          <Label class="dim">La suppression de ton compte est définitive.</Label>
+          <Button id="remove" icon="delete" button-style="destructive" h-align="start">Supprimer mon compte</Button>
+        </VBox>
+      </Card>
+      <Spacer/>
+    </VBox>
+  </VBox>
+</ScrollArea>
