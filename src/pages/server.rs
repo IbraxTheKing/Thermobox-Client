@@ -684,7 +684,12 @@ fn render_updates_into(host: &VBoxLayout, u: &UpdatesState) {
     v.add_widget(&head);
     if let Some(notes) = u.installed_notes.as_ref().filter(|n| !n.is_empty()) {
         let e = Expander::new(&tr("Notes de cette version"));
-        e.set_widget(&ui::wrap(notes));
+        {
+            // Notes de version en Markdown (titres, listes, code, liens).
+            let md = Markdown::new();
+            md.set_markdown(notes);
+            e.set_widget(&md);
+        }
         v.add_widget(&e);
     }
     host.add_widget(&card);
@@ -800,7 +805,12 @@ fn version_card(ver: &AvailableVersion) -> Any {
     }
     if !ver.notes.is_empty() {
         let e = Expander::new(&tr("Notes de version"));
-        e.set_widget(&ui::wrap(&ver.notes));
+        {
+            // Notes de version en Markdown (titres, listes, code, liens).
+            let md = Markdown::new();
+            md.set_markdown(&ver.notes);
+            e.set_widget(&md);
+        }
         v.add_widget(&e);
     }
     card

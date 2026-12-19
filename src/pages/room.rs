@@ -24,6 +24,10 @@ mod device_view;
 
 const MAX_PHOTO: u64 = 10 * 1024 * 1024;
 const PAGE: usize = 10;
+/// Courbes dessinées au plus (salles d'un bâtiment, boîtiers d'une salle).
+const MAX_CURVES: usize = 12;
+/// Tuiles et puces affichées au plus (salles, boîtiers, contenu).
+const TILES: usize = 48;
 
 pub struct RoomPage {
     root: ui::PageRoot,
@@ -242,13 +246,16 @@ impl RoomPage {
             let chips = FlowLayout::new();
             chips.set_spacing(6);
             chips.add_widget(&ui::dim(&tr("Contient")));
-            for c in &d.children {
+            for c in d.children.iter().take(TILES) {
                 let b = PushButton::with_icon(c.kind.icon(), &c.name.clone().unwrap_or_default());
                 b.set_style(ButtonStyle::Tonal);
                 b.set_enabled(c.accessible);
                 let id = c.id;
                 b.clicked().connect(move |_| app().open_room(id));
                 chips.add_widget(&b);
+            }
+            if d.children.len() > TILES {
+                chips.add_widget(&ui::dim(&tr1("et {0} de plus", d.children.len() - TILES)));
             }
             self.body.add_widget(&chips);
         }
@@ -472,7 +479,7 @@ impl RoomPage {
             let flow = FlowLayout::new();
             flow.set_item_width(200);
             flow.set_spacing(10);
-            for (i, m) in d.measurements.iter().enumerate() {
+            for (i, m) in d.measurements.iter().take(TILES).enumerate() {
                 let c = Card::new();
                 let v = VBoxLayout::with_spacing(4);
                 let n = HBoxLayout::with_spacing(6);
@@ -507,7 +514,7 @@ impl RoomPage {
             let flow = FlowLayout::new();
             flow.set_item_width(200);
             flow.set_spacing(10);
-            for r in d.rooms.iter() {
+            for r in d.rooms.iter().take(TILES) {
                 flow.add_widget(&mini_room(r));
             }
             self.body.add_widget(&flow);
@@ -692,7 +699,9 @@ impl RoomPage {
                         let mut series = Vec::new();
                         let container = matches!(d.element.kind, RoomKind::Building | RoomKind::Floor);
                         if container {
-                            for (i, s) in h.rooms.iter().enumerate() {
+                            // Au plus MAX_CURVES courbes (client Tauri) : un bâtiment
+                            // de centaines de salles ne dessine que la moyenne en plus.
+                            for (i, s) in h.rooms.iter().take(MAX_CURVES).enumerate() {
                                 series.push(chart::Series::line(&s.name.clone().unwrap_or_default(), chart::series_color(i, dark), chart::points_of(&s.points)));
                             }
                             if h.rooms.len() > 1 {
@@ -707,7 +716,7 @@ impl RoomPage {
                                 });
                             }
                         } else {
-                            for (i, s) in h.devices.iter().enumerate() {
+                            for (i, s) in h.devices.iter().take(MAX_CURVES).enumerate() {
                                 series.push(chart::Series::line(&s.name.clone().unwrap_or_default(), chart::series_color(i, dark), chart::points_of(&s.points)));
                             }
                             if h.devices.len() > 1 {

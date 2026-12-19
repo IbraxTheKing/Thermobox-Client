@@ -22,7 +22,8 @@ use crate::pages::rooms::element_dialog;
 use crate::pages::room::setpoint_bounds;
 use crate::ui;
 
-const SHOWN: usize = 80;
+/// Lignes par page du tableau (client Tauri : 50).
+const PER_PAGE: usize = 50;
 
 #[derive(Default)]
 struct RoomFilters {
@@ -43,6 +44,7 @@ pub struct Management {
     // Salles
     filters: RefCell<RoomFilters>,
     selection: RefCell<BTreeSet<i64>>,
+    /// Page du tableau affichée (0 : la première).
     shown: Cell<usize>,
     // Accès
     view: Cell<u8>,
@@ -91,7 +93,7 @@ pub fn build() {
         tab: Cell::new(0),
         filters: RefCell::new(RoomFilters::default()),
         selection: RefCell::new(BTreeSet::new()),
-        shown: Cell::new(SHOWN),
+        shown: Cell::new(0),
         view: Cell::new(0),
         users: RefCell::new(Vec::new()),
         accesses: RefCell::new(HashMap::new()),
@@ -196,7 +198,7 @@ impl Management {
         search.text_changed().connect(|t| {
             let p = page();
             p.filters.borrow_mut().search = t.clone();
-            p.shown.set(SHOWN);
+            p.shown.set(0);
             p.render_rooms_table();
         });
         bar.add_widget(&search);
@@ -400,7 +402,10 @@ impl Management {
             g.add_widget(&l, 0, i as i32 + 1);
         }
         let can_set = a.session().map(|s| s.manager()).unwrap_or(false);
-        for (row, n) in nodes.iter().take(self.shown.get()).enumerate() {
+        let pages = nodes.len().div_ceil(PER_PAGE).max(1);
+        let pg = self.shown.get().min(pages - 1);
+        self.shown.set(pg);
+        for (row, n) in nodes.iter().skip(pg * PER_PAGE).take(PER_PAGE).enumerate() {
             let y = row as i32 + 1;
             let id = n.id;
             let c = CheckBox::new("", self.selection.borrow().contains(&id));
@@ -521,14 +526,27 @@ impl Management {
             g.add_widget(&acts, y, 4);
         }
         v.add_widget(&g);
-        if nodes.len() > self.shown.get() {
-            let more = ui::button(StandardIcon::ChevronDown, &tr2("Afficher plus ({0} sur {1})", self.shown.get(), nodes.len()), ButtonStyle::Flat);
-            more.clicked().connect(|_| {
+        if pages > 1 {
+            let pager = HBoxLayout::with_spacing(8);
+            pager.set_halign(Align::Center);
+            let prev = ui::icon_button(StandardIcon::ChevronLeft, &tr("Page précédente"));
+            prev.set_enabled(pg > 0);
+            prev.clicked().connect(|_| {
                 let p = page();
-                p.shown.set(p.shown.get() + SHOWN);
+                p.shown.set(p.shown.get().saturating_sub(1));
                 p.render_rooms_table();
             });
-            v.add_widget(&more);
+            let next = ui::icon_button(StandardIcon::ChevronRight, &tr("Page suivante"));
+            next.set_enabled(pg + 1 < pages);
+            next.clicked().connect(|_| {
+                let p = page();
+                p.shown.set(p.shown.get() + 1);
+                p.render_rooms_table();
+            });
+            pager.add_widget(&prev);
+            pager.add_widget(&Label::new(&tr2("Page {0} sur {1}", pg + 1, pages)));
+            pager.add_widget(&next);
+            v.add_widget(&pager);
         }
         table.add_widget(&card);
     }

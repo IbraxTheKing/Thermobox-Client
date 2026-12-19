@@ -19,8 +19,12 @@ use crate::model::Index;
 use crate::theme;
 use crate::ui;
 
-const BATCH: usize = 50;
-const RAW_PAGE: usize = 20;
+/// Salles par requête de courbes (le serveur les calcule l'une après
+/// l'autre : de petites requêtes arrivent plus vite, comme le client Tauri).
+const BATCH: usize = 6;
+/// Lignes affichées (et courbes lues) à la fois ; « Afficher plus » ajoute
+/// la suite. Un serveur de milliers de salles ne lit que ce qui se voit.
+const ROWS: usize = 20;
 const NO_BUILDING: i64 = -1;
 
 #[derive(Clone)]
@@ -45,6 +49,10 @@ pub struct Measurements {
     curves: RefCell<HashMap<i64, Vec<Pt>>>,
     curves_key: RefCell<String>,
     hidden: RefCell<HashSet<i64>>,
+    /// Courbes demandées (en cours ou lues) pour la clé courante.
+    asked: RefCell<HashSet<i64>>,
+    shown: Cell<usize>,
+    more: PushButton,
     sort: Cell<(u8, bool)>,
     loading: Cell<u32>,
 }
@@ -100,6 +108,10 @@ pub fn build() {
     table.set_horizontal_spacing(18);
     table.set_vertical_spacing(6);
     v.add_widget(&table);
+    let more = ui::button(StandardIcon::ChevronDown, "", ButtonStyle::Flat);
+    more.set_halign(Align::Center);
+    more.set_visible(false);
+    v.add_widget(&more);
     b.add_widget(&card);
 
     let me = Rc::new(Measurements {
@@ -118,6 +130,9 @@ pub fn build() {
         curves: RefCell::new(HashMap::new()),
         curves_key: RefCell::new(String::new()),
         hidden: RefCell::new(HashSet::new()),
+        asked: RefCell::new(HashSet::new()),
+        shown: Cell::new(ROWS),
+        more,
         sort: Cell::new((0, true)),
         loading: Cell::new(0),
     });
@@ -144,6 +159,12 @@ pub fn build() {
         p.render();
     });
     csv.clicked().connect(|_| page().export_csv());
+    me.more.clicked().connect(|_| {
+        let p = page();
+        p.shown.set(p.shown.get() + ROWS);
+        p.ensure_curves();
+        p.render_table();
+    });
     app().register("measurements", &tr("Températures"), &me.root.scroll, me.clone());
 }
 
@@ -209,13 +230,14 @@ impl Measurements {
         }
 
         self.render_stats(&ix);
-        let rows = self.rows();
-        let key = format!("{}|{}|{:?}", self.hours.get(), self.by_building.get(), rows.iter().map(|r| r.node.id).collect::<Vec<_>>());
+        let key = format!("{}|{}|{:?}", self.hours.get(), self.by_building.get(), self.building_id.get());
         if *self.curves_key.borrow() != key {
-            *self.curves_key.borrow_mut() = key.clone();
+            *self.curves_key.borrow_mut() = key;
             self.curves.borrow_mut().clear();
-            self.load_curves(rows.iter().map(|r| r.node.id).collect(), key);
+            self.asked.borrow_mut().clear();
+            self.shown.set(ROWS);
         }
+        self.ensure_curves();
         self.render_chart();
         self.render_table();
     }
@@ -265,6 +287,56 @@ impl Measurements {
         (end - self.hours.get() * 3_600_000, end)
     }
 
+    /// Lignes dans l'ordre du tableau (avec leur rang de couleur).
+    fn sorted_rows(&self) -> Vec<(usize, Row)> {
+        let mut rows: Vec<(usize, Row)> = self.rows().into_iter().enumerate().collect();
+        let (col, asc) = self.sort.get();
+        let key = |r: &Row| -> Option<f64> {
+            let c = r.curve.as_deref().unwrap_or(&[]);
+            let st = chart::stats(c);
+            match col {
+                1 => r.node.temperature,
+                2 => r.node.setpoint_value(),
+                3 => st.as_ref().map(|s| s.min),
+                4 => st.as_ref().map(|s| s.max),
+                5 => st.as_ref().map(|s| s.average),
+                6 => chart::in_target(c, r.node.setpoint_value()),
+                _ => None,
+            }
+        };
+        rows.sort_by(|a, b| {
+            let o = if col == 0 {
+                format::cmp_names(&a.1.node.name(), &b.1.node.name())
+            } else {
+                key(&a.1).partial_cmp(&key(&b.1)).unwrap_or(std::cmp::Ordering::Equal)
+            };
+            if asc {
+                o
+            } else {
+                o.reverse()
+            }
+        });
+        rows
+    }
+
+    /// Lit les courbes des lignes affichées qui ne le sont pas encore.
+    fn ensure_curves(&self) {
+        let shown = self.shown.get();
+        let wanted: Vec<i64> = self
+            .sorted_rows()
+            .into_iter()
+            .take(shown)
+            .map(|(_, r)| r.node.id)
+            .filter(|id| !self.asked.borrow().contains(id))
+            .collect();
+        if wanted.is_empty() {
+            return;
+        }
+        self.asked.borrow_mut().extend(wanted.iter().copied());
+        let key = self.curves_key.borrow().clone();
+        self.load_curves(wanted, key);
+    }
+
     fn load_curves(&self, ids: Vec<i64>, key: String) {
         if ids.is_empty() {
             return;
@@ -276,6 +348,7 @@ impl Measurements {
         self.loading.set(n);
         for batch in ids.chunks(BATCH) {
             let batch = batch.to_vec();
+            let batch_ids = batch.clone();
             let key = key.clone();
             request(
                 move |a| {
@@ -304,7 +377,12 @@ impl Measurements {
                             p.render_chart();
                             p.render_table();
                         }
-                        Err(e) => app().error(&e),
+                        Err(e) => {
+                            for id in &batch_ids {
+                                p.asked.borrow_mut().remove(id);
+                            }
+                            app().error(&e)
+                        }
                     }
                 },
             );
@@ -313,11 +391,11 @@ impl Measurements {
 
     fn render_chart(&self) {
         let dark = theme::dark();
-        let rows = self.rows();
+        let rows: Vec<(usize, Row)> = self.sorted_rows().into_iter().take(self.shown.get()).collect();
         let hidden = self.hidden.borrow();
         let series: Vec<chart::Series> = rows
             .iter()
-            .enumerate()
+            .map(|(i, r)| (*i, r))
             .filter(|(_, r)| !hidden.contains(&r.node.id))
             .filter_map(|(i, r)| r.curve.as_ref().map(|c| chart::Series::line(&r.node.name(), chart::series_color(i, dark), c.clone())))
             .filter(|s| !s.points.is_empty())
@@ -331,33 +409,13 @@ impl Measurements {
         let dark = theme::dark();
         let t = &self.table;
         t.clear();
-        let mut rows: Vec<(usize, Row)> = self.rows().into_iter().enumerate().collect();
+        let all = self.sorted_rows();
+        let total = all.len();
+        let shown = self.shown.get().min(total);
+        let rows: Vec<(usize, Row)> = all.into_iter().take(shown).collect();
         let (col, asc) = self.sort.get();
-        let key = |r: &Row| -> Option<f64> {
-            let c = r.curve.as_deref().unwrap_or(&[]);
-            let st = chart::stats(c);
-            match col {
-                1 => r.node.temperature,
-                2 => r.node.setpoint_value(),
-                3 => st.as_ref().map(|s| s.min),
-                4 => st.as_ref().map(|s| s.max),
-                5 => st.as_ref().map(|s| s.average),
-                6 => chart::in_target(c, r.node.setpoint_value()),
-                _ => None,
-            }
-        };
-        rows.sort_by(|a, b| {
-            let o = if col == 0 {
-                format::cmp_names(&a.1.node.name(), &b.1.node.name())
-            } else {
-                key(&a.1).partial_cmp(&key(&b.1)).unwrap_or(std::cmp::Ordering::Equal)
-            };
-            if asc {
-                o
-            } else {
-                o.reverse()
-            }
-        });
+        self.more.set_visible(total > shown);
+        self.more.set_text(tr2("Afficher plus ({0} sur {1})", shown, total));
         let heads = [
             if self.by_building.get() { tr("Bâtiment") } else { tr("Salle") },
             tr("Actuelle"),
