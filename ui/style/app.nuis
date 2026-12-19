@@ -103,3 +103,14 @@ HBox.section-head > Label.section-name { text-style: title; }
 HBox.section-head > Button { button-style: flat; }
 VBox.section { spacing: 10; }
 VBox.section-body { spacing: 10; }
+
+// ── Connexion, inscription, mot de passe ────────────────────────────────
+VBox.auth-column { spacing: 16; min-width: 400; align: center start; h-expand: true; }
+VBox.brand { spacing: 4; align: center start; margin: 24 0 8 0; }
+VBox.brand > * { align: center start; }
+Label.brand-name { text-style: large-title; }
+HBox.auth-corner { spacing: 8; align: center start; }
+Label.centered { align: center start; }
+
+// ── Page d'une salle / d'un boîtier ─────────────────────────────────────
+VBox.room-body { spacing: 18; }

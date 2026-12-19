@@ -52,17 +52,16 @@ fn brand(v: &VBoxLayout) {
 /// Colonne centrée de l'écran de connexion.
 fn auth_root() -> (ui::PageRoot, VBoxLayout) {
     let root = ui::page_root(-1);
-    let col = VBoxLayout::with_spacing(16);
+    let col = VBoxLayout::new();
+    col.set_class("auth-column", true);
     col.set_max_width(440);
-    col.set_minimum_size(400, 0);
-    col.set_halign(Align::Center);
-    col.set_hexpand(true);
     root.body.add_widget(&col);
     (root, col)
 }
 
 pub struct Login {
-    root: ui::PageRoot,
+    root: ScrollArea,
+    _view: View,
     col: VBoxLayout,
     notice: InfoBar,
     accounts_box: VBoxLayout,
@@ -91,93 +90,39 @@ pub struct Login {
 
 impl Login {
     pub fn new() -> Rc<Self> {
-        let (root, col) = auth_root();
-        brand(&col);
-
-        let notice = ui::message("", "", Tone::Neutral);
-        notice.set_visible(false);
-        col.add_widget(&notice);
-
-        // Comptes enregistrés
-        let (accounts_card, av) = ui::panel(&tr("Comptes enregistrés"));
-        let accounts_box = VBoxLayout::with_spacing(4);
-        av.add_widget(&accounts_box);
-        col.add_widget(&accounts_card);
-
-        // Formulaire
-        let (form_card, fv) = ui::panel(&tr("Connexion"));
-        let form_title = Label::styled(&tr("Connexion"), TextStyle::Heading);
-        // ui::panel a déjà son titre : on le remplace par un titre modifiable.
-        fv.clear();
-        fv.add_widget(&form_title);
-
-        let chosen_box = HBoxLayout::with_spacing(10);
-        let chosen_text = VBoxLayout::with_spacing(0);
-        let chosen_name = Label::styled("", TextStyle::Strong);
-        let chosen_server = ui::dim("");
-        chosen_text.add_widget(&chosen_name);
-        chosen_text.add_widget(&chosen_server);
-        chosen_text.set_hexpand(true);
-        chosen_box.add_widget(&chosen_text);
-        let other = PushButton::new(&tr("Autre compte"));
-        other.set_style(ButtonStyle::Link);
-        chosen_box.add_widget(&other);
-        fv.add_widget(&chosen_box);
-
-        let server = LineEdit::new();
-        server.set_placeholder_text(&tr("thermobox.mon-organisation.fr"));
-        let server_field = ui::field(&tr("Serveur ThermoBox"), &server, &tr("L'adresse donnée par ton administrateur, avec le port s'il y en a un."));
-        let typed = HBoxLayout::with_spacing(8);
-        let typed_logo = ImageView::new();
-        typed_logo.set_minimum_size(20, 20);
-        typed_logo.set_max_width(20);
-        let typed_name = Label::styled("", TextStyle::Strong);
-        typed.add_widget(&typed_logo);
-        typed.add_widget(&typed_name);
-        typed.set_visible(false);
-        server_field.add_widget(&typed);
-        fv.add_widget(&server_field);
-
-        let username = LineEdit::new();
-        let user_field = ui::field(&tr("Nom d'utilisateur"), &username, "");
-        fv.add_widget(&user_field);
-        let password = LineEdit::password();
-        fv.add_widget(&ui::field(&tr("Mot de passe"), &password, ""));
-
-        let error = ui::message("", "", Tone::Error);
-        error.set_visible(false);
-        fv.add_widget(&error);
-
-        let submit = ui::button(StandardIcon::SignOut, &tr("Se connecter"), ButtonStyle::Accent);
-        submit.set_hexpand(true);
-        fv.add_widget(&submit);
-
-        let foot = HBoxLayout::with_spacing(8);
-        let register = PushButton::new(&tr("Créer un compte"));
-        register.set_style(ButtonStyle::Link);
-        let back_to = PushButton::with_icon(StandardIcon::Back, "");
-        back_to.set_style(ButtonStyle::Link);
-        foot.add_widget(&register);
-        foot.add_widget(&back_to);
-        foot.add_stretch();
-        fv.add_widget(&foot);
-        col.add_widget(&form_card);
-
-        // Coin : réglages de l'appareil, À propos, version
-        let corner = HBoxLayout::with_spacing(8);
-        corner.set_halign(Align::Center);
-        let settings = ui::button(StandardIcon::Settings, &tr("Paramètres"), ButtonStyle::Flat);
-        settings.set_tool_tip(&tr("Paramètres de cet appareil : thème, couleurs, unité"));
-        let about = ui::button(StandardIcon::Info, &tr("À propos"), ButtonStyle::Flat);
-        corner.add_widget(&settings);
-        corner.add_widget(&about);
-        col.add_widget(&corner);
-        let version = ui::dim(&format!("Thermobox {} {}", crate::platform_name(), env!("CARGO_PKG_VERSION")));
-        version.set_halign(Align::Center);
-        col.add_widget(&version);
+        let view = crate::views::view(nativeui::include_ui!("ui/views/login.nuiv"));
+        if let Some((w, h, px)) = ui::decode(include_bytes!("../../assets/logo.png"), 144) {
+            view.get::<ImageView>("logo").set_rgba(w, h, px);
+        }
+        let root: ScrollArea = view.get("root");
+        let col: VBoxLayout = view.get("col");
+        let notice: InfoBar = view.get("notice");
+        let accounts_box: VBoxLayout = view.get("accounts");
+        let accounts_card = crate::app::any(&view.get::<Card>("accounts-card"));
+        let form_title: Label = view.get("form-title");
+        let chosen_box: HBoxLayout = view.get("chosen");
+        let chosen_name: Label = view.get("chosen-name");
+        let chosen_server: Label = view.get("chosen-server");
+        let other: PushButton = view.get("other");
+        let server_field: VBoxLayout = view.get("server-field");
+        let server: LineEdit = view.get("server");
+        let typed: HBoxLayout = view.get("typed");
+        let typed_logo: ImageView = view.get("typed-logo");
+        let typed_name: Label = view.get("typed-name");
+        let user_field: VBoxLayout = view.get("user-field");
+        let username: LineEdit = view.get("username");
+        let password: LineEdit = view.get("password");
+        let error: InfoBar = view.get("error");
+        let submit: PushButton = view.get("submit");
+        let register: PushButton = view.get("register");
+        let back_to: PushButton = view.get("back-to");
+        let settings: PushButton = view.get("settings");
+        let about: PushButton = view.get("about");
+        view.get::<Label>("version").set_text(format!("Thermobox {} {}", crate::platform_name(), env!("CARGO_PKG_VERSION")));
 
         let me = Rc::new(Self {
             root,
+            _view: view,
             col,
             notice,
             accounts_box,
@@ -231,7 +176,7 @@ impl Login {
     }
 
     pub fn register(me: &Rc<Self>) {
-        app().register("login", &tr("Connexion"), &me.root.scroll, me.clone());
+        app().register("login", &tr("Connexion"), &me.root, me.clone());
     }
 
     fn render(&self) {

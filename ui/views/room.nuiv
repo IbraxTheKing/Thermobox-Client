@@ -1,0 +1,10 @@
+<!-- Page d'une salle, d'un étage, d'un bâtiment ou d'un boîtier : son
+     contenu est construit en Rust (classes du style). -->
+<ScrollArea id="root" class="page">
+  <VBox>
+    <VBox class="page-body narrow" max-width="1100">
+      <VBox id="body" class="room-body"/>
+      <Spacer/>
+    </VBox>
+  </VBox>
+</ScrollArea>
