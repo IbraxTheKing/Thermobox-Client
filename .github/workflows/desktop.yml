@@ -110,6 +110,19 @@ jobs:
             echo "::notice::No THERMOBOX_UPDATER_PUBKEY variable: the app checks the SHA-256 of its updates, not their signature."
           fi
 
+      # NativeUI is a private repository: Cargo reads it with the NATIVEUI_TOKEN secret (a
+      # fine-grained token with Contents: Read-only on IbraxTheKing/nativeui).
+      - name: Access to NativeUI
+        env:
+          TOKEN: ${{ secrets.NATIVEUI_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Secret NATIVEUI_TOKEN missing: Cargo cannot read the private repository IbraxTheKing/nativeui."
+            exit 1
+          fi
+          git config --global url."https://x-access-token:${TOKEN}@github.com/IbraxTheKing/nativeui".insteadOf "https://github.com/IbraxTheKing/nativeui"
+          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}

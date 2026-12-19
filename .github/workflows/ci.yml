@@ -31,8 +31,24 @@ jobs:
           - name: macOS
             os: macos-latest
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
+
+      # NativeUI is a private repository: Cargo reads it with the NATIVEUI_TOKEN secret (a
+      # fine-grained token with Contents: Read-only on IbraxTheKing/nativeui).
+      - name: Access to NativeUI
+        env:
+          TOKEN: ${{ secrets.NATIVEUI_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Secret NATIVEUI_TOKEN missing: Cargo cannot read the private repository IbraxTheKing/nativeui."
+            exit 1
+          fi
+          git config --global url."https://x-access-token:${TOKEN}@github.com/IbraxTheKing/nativeui".insteadOf "https://github.com/IbraxTheKing/nativeui"
+          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
 
