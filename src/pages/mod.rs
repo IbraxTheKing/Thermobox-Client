@@ -8,6 +8,7 @@ pub mod dashboard;
 pub mod login;
 pub mod management;
 pub mod measurements;
+pub mod plugins;
 pub mod preferences;
 pub mod profile;
 pub mod room;
@@ -45,4 +46,5 @@ pub fn build_all() {
     preferences::build();
     profile::build();
     about::build();
+    plugins::build();
 }

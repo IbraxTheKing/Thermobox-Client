@@ -16,6 +16,7 @@ mod i18n;
 mod model;
 mod notify;
 mod pages;
+mod plugins;
 mod store;
 mod theme;
 mod ui;
@@ -56,6 +57,7 @@ fn main() {
         eprintln!("ThermoBox : thème personnalisé ignoré : {e}");
     }
     let a = app::App::start(app.clone());
+    plugins::init();
     pages::build_all();
     a.win.show();
     a.launch();
