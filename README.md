@@ -95,7 +95,7 @@ les widgets du système), et ils ne demandent rien que le client Angular est seu
 HTML, mode Pro / Maison, onglets). Rien n'est à réécrire pour ce client.
 
 - Leur JavaScript tourne dans **QuickJS** (embarqué, sur un fil par plugin) : rien que le langage et
-  `thermobox`, aucun réseau ni fichier ; 64 Mo, 5 s de calcul d'affilée au plus.
+  `thermobox`, aucun réseau ni fichier ; 32 Mo, 5 s de calcul d'affilée au plus.
 - Chaque appel est vérifié contre les permissions du plugin, et les composants avec les mêmes règles
   que le client Angular (`src/plugins/components.rs`, `plugin-components.ts` là-bas).
 - **Plugins** dans la navigation : installer une archive, activer, retirer ; « Accepter les plugins

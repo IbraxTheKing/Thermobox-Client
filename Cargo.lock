@@ -1034,7 +1034,6 @@ dependencies = [
 [[package]]
 name = "nativeui"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
 dependencies = [
  "nativeui-backend-appkit",
  "nativeui-backend-gtk",
@@ -1046,7 +1045,6 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-appkit"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
 dependencies = [
  "block2",
  "dispatch2",
@@ -1060,7 +1058,6 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-gtk"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
 dependencies = [
  "gtk4",
  "libadwaita",
@@ -1071,7 +1068,6 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-winui"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
 dependencies = [
  "nativeui-platform",
  "windows-collections",
@@ -1085,7 +1081,6 @@ dependencies = [
 [[package]]
 name = "nativeui-core"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
 dependencies = [
  "nativeui-platform",
 ]
@@ -1093,7 +1088,6 @@ dependencies = [
 [[package]]
 name = "nativeui-platform"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
 
 [[package]]
 name = "num-traits"
@@ -2457,7 +2451,6 @@ dependencies = [
  "flate2",
  "indexmap",
  "memchr",
- "zopfli",
 ]
 
 [[package]]
@@ -2471,18 +2464,6 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
-
-[[package]]
-name = "zopfli"
-version = "0.8.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aaf7fc5d30c28483d93805c4a5e12b05bbb52407fa67c5f8bd552374cd01fb11"
-dependencies = [
- "bumpalo",
- "crc32fast",
- "log",
- "simd-adler32",
-]
 
 [[package]]
 name = "zune-core"

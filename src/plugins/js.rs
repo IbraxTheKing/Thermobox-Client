@@ -2,7 +2,7 @@
 //! n'y a que le langage et `thermobox` (prelude.js) ; ses appels partent vers
 //! le fil de l'interface (`Outgoing`), qui les vérifie et répond.
 //!
-//! Bornes : 64 Mo de mémoire, 1 Mo de pile, 5 s de calcul d'affilée (au-delà,
+//! Bornes : 32 Mo de mémoire, 512 Ko de pile, 5 s de calcul d'affilée (au-delà,
 //! QuickJS est interrompu et le plugin arrêté).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -62,6 +62,8 @@ pub fn start(
     let stopped = stop.clone();
     std::thread::Builder::new()
         .name(format!("plugin {}", meta["id"].as_str().unwrap_or("?")))
+        // Une petite pile (QuickJS a la sienne, bornée à 512 Ko, dedans)
+        .stack_size(1024 * 1024)
         .spawn(move || run(meta, code, file, rx, out, stopped))
         .ok();
     Js { tx, stop }
@@ -82,8 +84,9 @@ fn run(
         Ok(r) => r,
         Err(e) => return crash(&out, e.to_string()),
     };
-    rt.set_memory_limit(64 * 1024 * 1024);
-    rt.set_max_stack_size(1024 * 1024);
+    // Léger : un plugin ne garde que ce dont il a besoin (le client reste petit en mémoire)
+    rt.set_memory_limit(32 * 1024 * 1024);
+    rt.set_max_stack_size(512 * 1024);
     // 0 : pas de calcul en cours ; sinon l'heure (ms) à laquelle il est interrompu.
     let deadline = Arc::new(AtomicU64::new(0));
     let d = deadline.clone();

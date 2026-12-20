@@ -31,7 +31,7 @@ dirs = "5"
 url = "2"
 # Plugins universels : leur JavaScript dans QuickJS (embarqué, sans réseau ni fichiers), leurs archives (zip)
 rquickjs = "0.9"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "2", default-features = false, features = ["flate2", "deflate-flate2"] }
 
 [target.'cfg(target_os = "windows")'.build-dependencies]
 winresource = "0.1"
