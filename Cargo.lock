@@ -18,6 +18,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "arbitrary"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
+dependencies = [
+ "derive_arbitrary",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -185,6 +194,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "crossbeam-utils"
+version = "0.8.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
+
+[[package]]
 name = "crypto-common"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -229,6 +244,17 @@ checksum = "e7c1832837b905bbfb5101e07cc24c8deddf52f93225eee6ead5f4d63d53ddcb"
 dependencies = [
  "const-oid",
  "zeroize",
+]
+
+[[package]]
+name = "derive_arbitrary"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b034bd7d5f032402a2479444dcc6f74e36a03f31854d41680fb240ef682a1ac"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -1008,7 +1034,7 @@ dependencies = [
 [[package]]
 name = "nativeui"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#fe2a1fe3b59cd5ebe77afa27be3600d4fb924145"
 dependencies = [
  "nativeui-backend-appkit",
  "nativeui-backend-gtk",
@@ -1020,7 +1046,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-appkit"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#fe2a1fe3b59cd5ebe77afa27be3600d4fb924145"
 dependencies = [
  "block2",
  "dispatch2",
@@ -1034,7 +1060,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-gtk"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#fe2a1fe3b59cd5ebe77afa27be3600d4fb924145"
 dependencies = [
  "gtk4",
  "libadwaita",
@@ -1045,7 +1071,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-winui"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#fe2a1fe3b59cd5ebe77afa27be3600d4fb924145"
 dependencies = [
  "nativeui-platform",
  "windows-collections",
@@ -1059,7 +1085,7 @@ dependencies = [
 [[package]]
 name = "nativeui-core"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#fe2a1fe3b59cd5ebe77afa27be3600d4fb924145"
 dependencies = [
  "nativeui-platform",
 ]
@@ -1067,7 +1093,7 @@ dependencies = [
 [[package]]
 name = "nativeui-platform"
 version = "0.1.0"
-source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#1c2e38ef626dba5fc237bea58e0887e43b9e221f"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#fe2a1fe3b59cd5ebe77afa27be3600d4fb924145"
 
 [[package]]
 name = "num-traits"
@@ -1439,6 +1465,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "rquickjs"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c5227859c4dfc83f428e58f9569bf439e628c8d139020e7faff437e6f5abaa0"
+dependencies = [
+ "rquickjs-core",
+]
+
+[[package]]
+name = "rquickjs-core"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e82e0ca83028ad5b533b53b96c395bbaab905a5774de4aaf1004eeacafa3d85d"
+dependencies = [
+ "rquickjs-sys",
+]
+
+[[package]]
+name = "rquickjs-sys"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7fed0097b0b4fbb2a87f6dd3b995a7c64ca56de30007eb7e867dfdfc78324ba5"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "rustc_version"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1718,6 +1771,7 @@ dependencies = [
  "ed25519-dalek",
  "image",
  "nativeui",
+ "rquickjs",
  "rustls",
  "rustls-native-certs",
  "serde",
@@ -1727,6 +1781,7 @@ dependencies = [
  "url",
  "webpki-roots 0.26.11",
  "winresource",
+ "zip",
 ]
 
 [[package]]
@@ -2388,6 +2443,20 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "zip"
+version = "2.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1dcb24d0152526ae49b9b96c1dcf71850ca1e0b882e4e28ed898a93c41334744"
+dependencies = [
+ "arbitrary",
+ "crc32fast",
+ "crossbeam-utils",
+ "flate2",
+ "indexmap",
+ "memchr",
 ]
 
 [[package]]

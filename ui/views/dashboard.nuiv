@@ -20,6 +20,7 @@
       <Slot id="client-update"/>
       <Slot id="update"/>
       <HBox id="lights" class="lights" homogeneous="true"/>
+      <VBox id="plugins" class="sections" visible="false"/>
       <HBox id="toolbar" class="toolbar">
         <SearchField id="search" h-expand="true"/>
         <ComboBox id="building" min-width="220"/>

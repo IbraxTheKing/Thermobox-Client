@@ -4,6 +4,7 @@
   <VBox>
     <VBox class="page-body narrow" max-width="1100">
       <VBox id="body" class="room-body"/>
+      <VBox id="plugins" class="room-body" visible="false" margin-top="18"/>
       <Spacer/>
     </VBox>
   </VBox>

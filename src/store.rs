@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::models::User;
 
-fn dir() -> PathBuf {
+pub fn dir() -> PathBuf {
     let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
     base.join(if cfg!(target_os = "linux") { "thermobox" } else { "ThermoBox" })
 }

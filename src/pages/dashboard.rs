@@ -97,6 +97,9 @@ pub struct Dashboard {
     lights: HBoxLayout,
     light_buttons: RefCell<Vec<(RoomState, PushButton)>>,
     toolbar: HBoxLayout,
+    /// Les panneaux des plugins (`ui.panel`, slot « dashboard »).
+    plugins: VBoxLayout,
+    plugins_key: RefCell<String>,
     search: LineEdit,
     building: ComboBox,
     building_ids: RefCell<Vec<Option<i64>>>,
@@ -154,6 +157,7 @@ impl Dashboard {
         devices.set_visible(false);
         view.fill("devices", &devices.root);
         let content: VBoxLayout = view.get("content");
+        let plugins_box: VBoxLayout = view.get("plugins");
 
         SEARCH.with(|s| *s.borrow_mut() = Some(search.clone()));
 
@@ -170,6 +174,8 @@ impl Dashboard {
             lights,
             light_buttons: RefCell::new(Vec::new()),
             toolbar,
+            plugins: plugins_box,
+            plugins_key: RefCell::new(String::new()),
             search,
             building,
             building_ids: RefCell::new(Vec::new()),
@@ -887,6 +893,18 @@ impl Dashboard {
     }
 }
 
+impl Dashboard {
+    /// Les panneaux des plugins : à l'affichage, ou quand leur liste change.
+    fn fill_plugins(&self, always: bool) {
+        let key = crate::plugins::panels_key("dashboard");
+        if !always && *self.plugins_key.borrow() == key {
+            return;
+        }
+        *self.plugins_key.borrow_mut() = key;
+        crate::plugins::fill_panels(1, "dashboard", serde_json::Value::Null, &self.plugins);
+    }
+}
+
 impl Page for Dashboard {
     fn show(&self, _arg: Option<i64>) {
         self.shown.set(true);
@@ -895,9 +913,11 @@ impl Page for Dashboard {
         self.layout_key.borrow_mut().clear();
         self.render();
         self.update_notice();
+        self.fill_plugins(true);
     }
     fn refresh(&self) {
         self.render();
+        self.fill_plugins(false);
     }
     fn leave(&self) {
         self.shown.set(false);

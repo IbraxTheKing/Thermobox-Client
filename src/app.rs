@@ -308,6 +308,10 @@ impl App {
         self.servers.borrow().get(base).map(|i| i.display_name.clone().unwrap_or_else(|| i.name.clone())).filter(|n| !n.is_empty())
     }
 
+    pub fn server_features(&self, base: &str) -> Vec<String> {
+        self.servers.borrow().get(base).map(|i| i.features.clone()).unwrap_or_default()
+    }
+
     pub fn server_label(&self, base: &str) -> String {
         self.server_name(base).unwrap_or_else(|| api::readable(base))
     }
@@ -354,6 +358,7 @@ impl App {
 
     pub fn show_login(self: &Rc<Self>) {
         self.poll.stop();
+        crate::plugins::stop_all();
         *self.session.borrow_mut() = None;
         *self.tree.borrow_mut() = None;
         self.history.borrow_mut().clear();
@@ -433,6 +438,8 @@ impl App {
             if let Ok((b, i)) = r {
                 me.remember_server(&b, i);
                 me.update_navigation();
+                // Les parties client des plugins de ce serveur (s'il en a et que l'appareil les accepte)
+                crate::plugins::sync_server_parts();
             }
         });
     }
@@ -453,6 +460,7 @@ impl App {
         }
         self.reload_tree();
         self.poll.start();
+        crate::plugins::start_all();
         crate::notify::start();
         crate::guide::maybe_start();
         let me = self.clone();
@@ -485,6 +493,9 @@ impl App {
                 NavItem::new("measurements", &tr("Mesures"), StandardIcon::Chart),
             ]
         };
+        // Les pages des plugins, puis la page des plugins
+        items.extend(crate::plugins::nav_items());
+        items.push(NavItem::new("plugins", &tr("Plugins"), StandardIcon::Extensions));
         if s.manager() {
             items.push(NavItem::new("management", &tr("Gérer"), StandardIcon::Sliders));
         }

@@ -87,6 +87,23 @@ elle vérifie seulement le SHA-256. Signature macOS facultative : secrets
 `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`
 (et `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` pour la notarisation).
 
+## Plugins
+
+Le client natif fait tourner les mêmes plugins que le client Angular (`.tbplugin`), dès qu'ils sont
+**universels** : leurs vues sont des composants déclaratifs (`view.show([...])`, dessinés ici avec
+les widgets du système), et ils ne demandent rien que le client Angular est seul à avoir (thème,
+HTML, mode Pro / Maison, onglets). Rien n'est à réécrire pour ce client.
+
+- Leur JavaScript tourne dans **QuickJS** (embarqué, sur un fil par plugin) : rien que le langage et
+  `thermobox`, aucun réseau ni fichier ; 32 Mo, 5 s de calcul d'affilée au plus.
+- Chaque appel est vérifié contre les permissions du plugin, et les composants avec les mêmes règles
+  que le client Angular (`src/plugins/components.rs`, `plugin-components.ts` là-bas).
+- **Plugins** dans la navigation : installer une archive, activer, retirer ; « Accepter les plugins
+  du serveur » (ThermoBox 27.1) pour les parties client des plugins du serveur connecté.
+- Sur l'appareil : `plugins/` du dossier des réglages (archives, `state.json`, `data/<id>.json`).
+
+La documentation des plugins (API, composants) est celle du client Angular : `docs/plugins.md`.
+
 ## Organisation
 
 | Fichier            | Rôle                                                         |

@@ -33,6 +33,9 @@ pub struct RoomPage {
     root: ScrollArea,
     _view: View,
     body: VBoxLayout,
+    /// Les panneaux des plugins, sous la salle.
+    plugins: VBoxLayout,
+    plugins_key: RefCell<String>,
     id: Cell<Option<i64>>,
     detail: RefCell<Option<DetailElement>>,
     hours: Cell<i64>,
@@ -64,8 +67,11 @@ pub fn build() {
     let view = crate::views::view(nativeui::include_ui!("ui/views/room.nuiv"));
     let root: ScrollArea = view.get("root");
     let body: VBoxLayout = view.get("body");
+    let plugins: VBoxLayout = view.get("plugins");
     let me = Rc::new(RoomPage {
         root,
+        plugins,
+        plugins_key: RefCell::new(String::new()),
         _view: view,
         body,
         id: Cell::new(None),
@@ -107,12 +113,16 @@ impl Page for RoomPage {
             self.body.add_widget(&ui::loading(&tr("Chargement…")));
         }
         self.load(id, !same);
+        if !same {
+            self.fill_plugins(true);
+        }
     }
     fn refresh(&self) {
         // L'arbre a été rechargé (30 s) : les valeurs de la salle aussi.
         if let Some(id) = self.id.get() {
             self.load(id, false);
         }
+        self.fill_plugins(false);
     }
     fn title(&self, arg: Option<i64>) -> Option<String> {
         let t = app().tree()?;
@@ -121,6 +131,20 @@ impl Page for RoomPage {
 }
 
 impl RoomPage {
+    /// Les panneaux des plugins (`ui.panel`, slot « room ») avec la salle : quand
+    /// elle change, ou quand leur liste change.
+    fn fill_plugins(&self, always: bool) {
+        let key = crate::plugins::panels_key("room");
+        if !always && *self.plugins_key.borrow() == key {
+            return;
+        }
+        *self.plugins_key.borrow_mut() = key;
+        let Some(id) = self.id.get() else { return };
+        let node = app().tree().and_then(|t| t.nodes.iter().find(|n| n.id == id).cloned());
+        let (name, kind) = node.map(|n| (n.name(), format!("{:?}", n.kind).to_lowercase())).unwrap_or_default();
+        crate::plugins::fill_panels(2, "room", serde_json::json!({ "id": id, "name": name, "kind": kind }), &self.plugins);
+    }
+
     fn load(&self, id: i64, full: bool) {
         let gen = self.generation.get() + 1;
         self.generation.set(gen);
