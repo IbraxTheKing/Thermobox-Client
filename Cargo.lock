@@ -1034,6 +1034,7 @@ dependencies = [
 [[package]]
 name = "nativeui"
 version = "0.1.0"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#fe2a1fe3b59cd5ebe77afa27be3600d4fb924145"
 dependencies = [
  "nativeui-backend-appkit",
  "nativeui-backend-gtk",
@@ -1045,6 +1046,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-appkit"
 version = "0.1.0"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#fe2a1fe3b59cd5ebe77afa27be3600d4fb924145"
 dependencies = [
  "block2",
  "dispatch2",
@@ -1058,6 +1060,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-gtk"
 version = "0.1.0"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#fe2a1fe3b59cd5ebe77afa27be3600d4fb924145"
 dependencies = [
  "gtk4",
  "libadwaita",
@@ -1068,6 +1071,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-winui"
 version = "0.1.0"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#fe2a1fe3b59cd5ebe77afa27be3600d4fb924145"
 dependencies = [
  "nativeui-platform",
  "windows-collections",
@@ -1081,6 +1085,7 @@ dependencies = [
 [[package]]
 name = "nativeui-core"
 version = "0.1.0"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#fe2a1fe3b59cd5ebe77afa27be3600d4fb924145"
 dependencies = [
  "nativeui-platform",
 ]
@@ -1088,6 +1093,7 @@ dependencies = [
 [[package]]
 name = "nativeui-platform"
 version = "0.1.0"
+source = "git+https://github.com/IbraxTheKing/nativeui?branch=feature%2Fthermobox-fidelite#fe2a1fe3b59cd5ebe77afa27be3600d4fb924145"
 
 [[package]]
 name = "num-traits"
