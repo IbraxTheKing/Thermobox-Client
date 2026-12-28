@@ -1,0 +1,119 @@
+// ThermoBox pour téléphone (bêta) : la partie Java de NativeUI, prise au tag
+// de Cargo.toml, la bibliothèque Rust compilée par cargo, un manifeste.
+import groovy.json.JsonSlurper
+
+plugins {
+    id 'com.android.application'
+}
+
+def workspace = rootDir.toPath().resolve('../..').normalize().toFile()
+// Architectures à produire : -Pabis=x86_64 pour un émulateur sur PC.
+def abis = (findProperty('abis') ?: 'arm64-v8a').split(',') as List
+def triples = ['arm64-v8a': 'aarch64-linux-android', 'x86_64': 'x86_64-linux-android']
+
+// Là où cargo a mis NativeUI : les sources Java suivent la version de Rust.
+def metadata = providers.exec {
+    workingDir workspace
+    commandLine 'cargo', 'metadata', '--format-version', '1', '--locked'
+}.standardOutput.asText
+def backend = new JsonSlurper().parseText(metadata.get()).packages.find { it.name == 'nativeui-backend-android' }
+def java = new File(new File(backend.manifest_path).parentFile, 'java')
+
+android {
+    namespace 'fr.ibrax.thermobox.mobile'
+    compileSdk 35
+    ndkVersion '27.2.12479018'
+
+    defaultConfig {
+        // Pas celui de l'application officielle : les deux s'installent côte à côte
+        applicationId 'fr.ibrax.thermobox.nativeui'
+        minSdk 30
+        targetSdk 35
+        versionCode((findProperty('versionCode') ?: '1') as int)
+        versionName(System.getenv('THERMOBOX_VERSION') ?: '27.1.0')
+        ndk { abiFilters(*abis) }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+    sourceSets.main.java.srcDir java
+    // La clé de la CI (secrets) : sans elle, celle de débogage, propre à chaque
+    // machine — une version ne peut alors pas remplacer la précédente.
+    def key = System.getenv('ANDROID_KEYSTORE')
+    signingConfigs {
+        if (key) {
+            ci {
+                storeFile new File(key)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            // Les classes appelées par JNI n'ont pas de références visibles.
+            minifyEnabled false
+            signingConfig key ? signingConfigs.ci : signingConfigs.debug
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def release = variant.buildType == 'release'
+        def cargo = tasks.register("cargo${variant.name.capitalize()}", CargoBuild) {
+            root = workspace
+            crate = 'thermobox-mobile'
+            optimized = release
+            targets = triples.subMap(abis)
+            minSdk = 30
+            ndk = androidComponents.sdkComponents.ndkDirectory
+            output = layout.buildDirectory.dir("rust/${variant.name}")
+        }
+        variant.sources.jniLibs.addGeneratedSourceDirectory(cargo) { it.output }
+    }
+}
+
+/** `cargo build` pour chaque architecture, avec l'éditeur de liens du NDK. */
+abstract class CargoBuild extends DefaultTask {
+    @Internal File root
+    @Input String crate
+    @Input boolean optimized
+    @Input Map<String, String> targets
+    @Input int minSdk
+    @Internal abstract DirectoryProperty getNdk()
+    @OutputDirectory abstract DirectoryProperty getOutput()
+    @javax.inject.Inject abstract ExecOperations getExec()
+    @javax.inject.Inject abstract FileSystemOperations getFs()
+
+    CargoBuild() {
+        // cargo sait mieux que Gradle ce qui a changé.
+        outputs.upToDateWhen { false }
+    }
+
+    @TaskAction
+    void build() {
+        def os = System.getProperty('os.name').toLowerCase()
+        def host = os.contains('win') ? 'windows-x86_64' : os.contains('mac') ? 'darwin-x86_64' : 'linux-x86_64'
+        def bin = ndk.get().dir("toolchains/llvm/prebuilt/$host/bin").asFile
+        def cmd = os.contains('win') ? '.cmd' : ''
+        targets.each { abi, triple ->
+            exec.exec {
+                workingDir root
+                // Pages de 16 Ko, exigées par les appareils récents.
+                environment "CARGO_TARGET_${triple.toUpperCase().replace('-', '_')}_LINKER", new File(bin, "${triple}${minSdk}-clang$cmd").path
+                environment "CARGO_TARGET_${triple.toUpperCase().replace('-', '_')}_RUSTFLAGS", '-Clink-arg=-Wl,-z,max-page-size=16384'
+                // ring compile du C
+                environment "CC_${triple.replace('-', '_')}", new File(bin, "${triple}${minSdk}-clang$cmd").path
+                environment "AR_${triple.replace('-', '_')}", new File(bin, os.contains('win') ? 'llvm-ar.exe' : 'llvm-ar').path
+                commandLine(['cargo', 'build', '-p', crate, '--lib', '--target', triple] + (optimized ? ['--profile', 'mobile'] : []))
+            }
+            fs.copy {
+                from "$root/target/$triple/${optimized ? 'mobile' : 'debug'}/lib${crate.replace('-', '_')}.so"
+                into output.dir(abi)
+            }
+        }
+    }
+}

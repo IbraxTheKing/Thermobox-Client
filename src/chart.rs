@@ -323,7 +323,7 @@ fn draw(s: &mut State, w: f64, h: f64) -> Drawing {
             let bh = 26.0 + rows.len() as f64 * 18.0;
             let mut bx = hx + 12.0;
             if bx + bw > w - 4.0 {
-                bx = hx - 12.0 - bw;
+                bx = (hx - 12.0 - bw).max(4.0);
             }
             let by = plot.y + 6.0;
             let bg = if dark { Color::hex("#2b2b2b") } else { Color::hex("#ffffff") };

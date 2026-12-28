@@ -12,7 +12,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::models::User;
 
+static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Dossier donné par le système (Android : celui de l'application, inconnu
+/// de l'environnement).
+#[allow(dead_code)]
+pub fn set_dir(d: PathBuf) {
+    let _ = DIR.set(d);
+}
+
 pub fn dir() -> PathBuf {
+    if let Some(d) = DIR.get() {
+        return d.clone();
+    }
     let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
     base.join(if cfg!(target_os = "linux") { "thermobox" } else { "ThermoBox" })
 }

@@ -1202,6 +1202,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nativeui-mobile"
+version = "1.0.0-rc.1"
+source = "git+https://github.com/IbraxTheKing/nativeui?tag=1.0.0-rc.1#de3ce20e83335aada4420e10bd674ef1c9e84e90"
+dependencies = [
+ "nativeui",
+ "nativeui-backend-android",
+ "nativeui-backend-uikit",
+ "nativeui-core",
+ "nativeui-platform",
+]
+
+[[package]]
 name = "nativeui-platform"
 version = "1.0.0-rc.1"
 source = "git+https://github.com/IbraxTheKing/nativeui?tag=1.0.0-rc.1#de3ce20e83335aada4420e10bd674ef1c9e84e90"
@@ -2068,6 +2080,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
 
 [[package]]
+name = "thermobox-mobile"
+version = "27.1.0"
+dependencies = [
+ "chrono",
+ "dirs",
+ "image",
+ "nativeui",
+ "nativeui-core",
+ "nativeui-mobile",
+ "rustls",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "sha2",
+ "ureq",
+ "url",
+ "webpki-roots 0.26.11",
+]
+
+[[package]]
 name = "thermobox-native"
 version = "26.12.0"
 dependencies = [
@@ -2348,7 +2380,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
