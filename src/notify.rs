@@ -128,7 +128,7 @@ pub fn send(texts: Vec<(String, String)>) {
             Some(n) => format!("{n} · {title}"),
             None => title,
         };
-        a.app.notify(&title, &body);
+        a.app.notify(&title, &body).ok();
     }
 }
 

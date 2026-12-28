@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use nativeui::prelude::*;
 
+use crate::app::OrToast;
 use crate::app::{app, Page};
 use crate::i18n::{tr, tr1};
 use crate::plugins::{self, package};
@@ -87,7 +88,7 @@ fn choose() {
                 Err(e) => app().toast(&e, Tone::Error),
             }
         },
-    );
+    ).or_toast();
 }
 
 /// Les permissions, avant l'installation.

@@ -596,7 +596,7 @@ fn handle(id: &str, call: u64, method: &str, a: Vec<Value>) {
         "notify" => {
             need("notifications")?;
             let a2 = app();
-            a2.app.notify(&arg_str(&a, 0).chars().take(100).collect::<String>(), &arg_str(&a, 1).chars().take(300).collect::<String>());
+            a2.app.notify(&arg_str(&a, 0).chars().take(100).collect::<String>(), &arg_str(&a, 1).chars().take(300).collect::<String>()).ok();
             Ok(Value::Null)
         }
         m if m.starts_with("ui.mode") || m.starts_with("ui.tabs") || m == "ui.css" => Err(format!("{m}: Angular client only")),

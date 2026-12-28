@@ -78,6 +78,7 @@ const EXTRA: &[(&str, &str)] = &[
     ("Accepter les plugins du serveur", "Accept the server's plugins"),
     ("Activez-le dans Plugins.", "Turn it on in Plugins."),
     ("Afficher des notifications", "Show notifications"),
+    ("Afficher la suite ({0} salles)", "Show the rest ({0} rooms)"),
     ("Ajouter des pages à la navigation", "Add pages to the navigation"),
     ("Ajouter des panneaux dans l'Aperçu et les salles", "Add panels to the Overview and the rooms"),
     ("Angular et natif", "Angular and native"),

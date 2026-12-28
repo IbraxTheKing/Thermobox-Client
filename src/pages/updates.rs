@@ -77,7 +77,7 @@ pub fn fill(v: &VBoxLayout) {
             let page = f.page.clone();
             b.clicked().connect(move |_| {
                 if let Err(e) = app().app.open_url(&page) {
-                    app().toast(&e, Tone::Error);
+                    app().toast(&e.to_string(), Tone::Error);
                 }
             });
             line.add_widget(&b);

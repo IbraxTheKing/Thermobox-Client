@@ -9,6 +9,7 @@ use nativeui::prelude::*;
 
 use chrono::Datelike;
 
+use crate::app::OrToast;
 use crate::app::{app, Page};
 use crate::colors::{palette_color, DEFAULT_ACCENT, PALETTES};
 use crate::i18n::{tr, tr1, tr2};
@@ -331,7 +332,7 @@ impl Preferences {
                     Err(e) => app().toast(&e, Tone::Error),
                 }
                 page().render();
-            });
+            }).or_toast();
         });
         buttons.add_widget(&choose);
         if current.is_some() {

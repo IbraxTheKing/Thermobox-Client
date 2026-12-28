@@ -10,6 +10,7 @@ use chrono::{Local, TimeZone};
 use nativeui::prelude::*;
 
 use crate::api::models::{Node, Point as ApiPoint};
+use crate::app::OrToast;
 use crate::app::{app, request, Page};
 use crate::chart::{self, Pt};
 use crate::colors::{RoomState, TARGET_THRESHOLD};
@@ -483,6 +484,6 @@ impl Measurements {
                     Err(e) => app().toast(&e.to_string(), Tone::Error),
                 }
             }
-        });
+        }).or_toast();
     }
 }

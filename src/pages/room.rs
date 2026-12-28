@@ -12,6 +12,7 @@ use chrono::{Local, TimeZone};
 use nativeui::prelude::*;
 
 use crate::api::models::{DetailElement, History, Node, RoomKind, SetpointSending};
+use crate::app::OrToast;
 use crate::app::{app, call, request, Any, Page};
 use crate::chart::{self, Pt};
 use crate::colors::{room_color, tint_strong, RoomState};
@@ -363,7 +364,7 @@ impl RoomPage {
             // Maison : la phrase, le cadran, « Régler sur … »
             let sentence = home_sentence(&e, state, delta, device);
             if !sentence.is_empty() {
-                let l = Label::styled(&sentence, TextStyle::Lead);
+                let l = Label::styled(&sentence, TextStyle::Heading);
                 l.set_halign(Align::Center);
                 rv.add_widget(&l);
             }
@@ -445,7 +446,6 @@ impl RoomPage {
                 ov.set_hexpand(true);
                 ov.set_valign(if panel { Align::Fill } else { Align::Center });
                 let img = ImageView::new();
-                img.set_cover(true);
                 img.set_minimum_size(240, 340);
                 img.set_hexpand(true);
                 img.set_corner_radius(28);
@@ -872,7 +872,7 @@ impl RoomPage {
                     },
                 );
             },
-        );
+        ).or_toast();
     }
 
     fn remove_photo(&self) {

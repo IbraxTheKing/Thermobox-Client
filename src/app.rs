@@ -95,6 +95,9 @@ pub struct App {
     tree_loading: Cell<bool>,
     switching: Cell<bool>,
     poll: Timer,
+    /// La fenêtre est-elle active, et relectures sautées depuis qu'elle ne l'est plus.
+    active: Cell<bool>,
+    skipped: Cell<u32>,
 }
 
 thread_local! {
@@ -223,6 +226,8 @@ impl App {
             tree_loading: Cell::new(false),
             switching: Cell::new(false),
             poll: Timer::with_interval(30_000),
+            active: Cell::new(true),
+            skipped: Cell::new(0),
         });
         APP.with(|a| *a.borrow_mut() = Some(me.clone()));
         api::tls::set_pins(&store::load_pins());
@@ -236,10 +241,6 @@ impl App {
         w.resize(1280, 820);
         w.set_minimum_window_size(900, 600);
         w.set_sidebar_title("Thermobox");
-        // Barre latérale repliable (☰), réduite d'elle-même quand la fenêtre
-        // devient étroite ; pas de Retour dans la barre de titre (il est dans
-        // la page de la salle, comme le client Tauri).
-        w.set_sidebar_toggle(true);
         theme::apply();
 
         let me = self.clone();
@@ -269,13 +270,33 @@ impl App {
             me.prefs_changed.emit(&());
         });
         let me = self.clone();
+        self.app.lifecycle().connect(move |e| {
+            if let LifecycleEvent::WindowActivated(_, on) = e {
+                me.active.set(*on);
+                // De retour sur la fenêtre : à jour tout de suite.
+                if *on && me.skipped.replace(0) > 0 && me.session.borrow().is_some() {
+                    me.reload_tree();
+                }
+            }
+        });
+        let me = self.clone();
         self.poll.timeout().connect(move |_| {
-            // Fenêtre réduite ou cachée : rien à afficher, rien à demander
-            // (le client Tauri ne relit l'arbre que page visible).
-            if me.session.borrow().is_some() && me.win.is_shown() {
+            if me.session.borrow().is_some() && me.due(4) {
                 me.reload_tree();
             }
         });
+    }
+
+    /// Faut-il relire maintenant ? Oui quand la fenêtre est active, ou quand
+    /// le système ne le dit pas (NativeUI 1.0 sur ordinateur) ; sinon une fois
+    /// sur `every`.
+    pub fn due(&self, every: u32) -> bool {
+        if self.active.get() {
+            return true;
+        }
+        let n = self.skipped.get() + 1;
+        self.skipped.set(n);
+        n % every == 0
     }
 
     pub fn register(&self, id: &'static str, title: &str, root: &impl Widget, page: Rc<dyn Page>) {
@@ -883,5 +904,19 @@ pub fn tr_count(fr_one: &str, fr_many: &str, n: usize) -> String {
         tr1(fr_many, n)
     } else {
         tr1(fr_one, n)
+    }
+}
+
+/// Une demande au système (fichier, presse-papiers, notification) refusée ou
+/// absente de ce système se voit, au lieu de ne rien faire.
+pub trait OrToast {
+    fn or_toast(self);
+}
+
+impl OrToast for nativeui::PlatformResult<()> {
+    fn or_toast(self) {
+        if let Err(e) = self {
+            app().toast(&e.to_string(), Tone::Error);
+        }
     }
 }
