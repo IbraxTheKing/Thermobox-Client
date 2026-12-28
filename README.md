@@ -23,7 +23,7 @@ Même découpage et mêmes fonctionnalités que les clients Tauri
 * **Pièces** : arborescence (glisser-déposer pour ranger), détail ;
 * **Gérer** : salles en tableau, consignes en lot, utilisateurs, groupes,
   accès, import Excel/CSV ;
-* **Serveur** (administrateurs) : réglages, alertes, mises à jour, journal,
+* **Serveur** (administrateurs) : réglages, alertes, mises à jour, journal, plugins,
   ressources ;
 * **Préférences**, **Mon profil**, **À propos**, guide de démarrage,
   notifications de consigne, raccourcis clavier, français / anglais.

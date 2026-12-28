@@ -1,4 +1,4 @@
-<!-- Serveur : réglages, mises à jour, journal, ressources. -->
+<!-- Serveur : réglages, mises à jour, journal, ressources, plugins. -->
 <ScrollArea id="root" class="page">
   <VBox>
     <VBox class="page-body">
@@ -7,7 +7,7 @@
         <Image id="logo" min-width="36" min-height="36" max-width="36" v-align="center"/>
         <Label id="title" class="page-title">Serveur</Label>
       </HBox>
-      <Segmented id="tabs" class="page-tabs" items="Réglages;Mises à jour;Journal;Ressources" selected="0"/>
+      <Segmented id="tabs" class="page-tabs" items="Réglages;Mises à jour;Journal;Ressources;Plugins" selected="0"/>
       <VBox id="body" spacing="16"/>
       <Spacer/>
     </VBox>

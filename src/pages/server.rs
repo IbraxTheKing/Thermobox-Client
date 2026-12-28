@@ -22,7 +22,7 @@ use crate::model::Index;
 use crate::theme;
 use crate::ui;
 
-const TABS: [&str; 4] = ["settings", "updates", "log", "resources"];
+const TABS: [&str; 5] = ["settings", "updates", "log", "resources", "plugins"];
 const AUDIT_PAGE: usize = 30;
 const METRICS_KEPT: usize = 100;
 
@@ -133,6 +133,7 @@ impl Server {
             0 => self.render_settings(),
             1 => self.render_updates(),
             2 => self.render_log(),
+            4 => super::server_plugins::render(&self.body),
             _ => self.render_resources(),
         }
         Animation::new(&self.body).duration(durations::FAST).opacity(0.0, 1.0).translate((0.0, 8.0), (0.0, 0.0)).start();
@@ -1307,6 +1308,8 @@ fn describe(e: &crate::api::models::AuditEntry) -> String {
         "style" => tr("a changé le style"),
         "update" => tr1("a lancé l'installation de {0}", &name),
         "account" => tr("a changé un mot de passe"),
+        "engine" => if e.action.ends_with("remove") { tr("a retiré PluginEngine") } else { tr("a installé PluginEngine") },
+        "plugin" => tr1("a modifié le plugin serveur {0}", &name),
         "audit" => tr("a changé la conservation du journal"),
         _ => format!("{} {name}", e.action),
     }

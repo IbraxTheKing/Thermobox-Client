@@ -516,7 +516,9 @@ impl App {
         };
         // Les pages des plugins, puis la page des plugins
         items.extend(crate::plugins::nav_items());
-        items.push(NavItem::new("plugins", &tr("Plugins"), StandardIcon::Extensions));
+        if crate::plugins::enabled() {
+            items.push(NavItem::new("plugins", &tr("Plugins"), StandardIcon::Extensions));
+        }
         if s.manager() {
             items.push(NavItem::new("management", &tr("Gérer"), StandardIcon::Sliders));
         }

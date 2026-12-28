@@ -15,6 +15,7 @@ use crate::ui;
 
 pub struct Plugins {
     root: ScrollArea,
+    add: PushButton,
     body: VBoxLayout,
 }
 
@@ -52,7 +53,7 @@ pub fn build() {
     let body = VBoxLayout::with_spacing(14);
     col.add_widget(&body);
     root.set_widget(&col);
-    let me = Rc::new(Plugins { root, body });
+    let me = Rc::new(Plugins { root, add, body });
     app().register("plugins", &tr("Plugins"), &me.root, me.clone());
     PAGE.with(|p| *p.borrow_mut() = Some(me));
     plugins::on_change(|| {
@@ -121,6 +122,19 @@ fn confirm(m: package::Manifest, bytes: Vec<u8>) {
 impl Plugins {
     fn render(&self) {
         self.body.clear();
+        self.add.set_visible(plugins::enabled());
+        if !plugins::enabled() {
+            self.body.add_widget(&ui::empty_state(
+                StandardIcon::Extensions,
+                &tr("Le support des plugins est désactivé"),
+                &tr("Rien n'est chargé tant que vous ne l'activez pas."),
+            ));
+            let on = ui::button(StandardIcon::Check, &tr("Activer les plugins"), ButtonStyle::Accent);
+            on.set_halign(Align::Center);
+            on.clicked().connect(|_| plugins::set_support(true));
+            self.body.add_widget(&on);
+            return;
+        }
         // Plugins du serveur
         if let Some(parts) = plugins::server_parts() {
             let card = Card::new();

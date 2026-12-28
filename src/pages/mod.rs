@@ -14,6 +14,7 @@ pub mod profile;
 pub mod room;
 pub mod rooms;
 pub mod server;
+pub mod server_plugins;
 pub mod updates;
 
 thread_local! {
