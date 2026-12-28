@@ -42,6 +42,25 @@ NativeUI est pris à sa version publiée (tag `1.0.0-rc.1`) dans son dépôt
 Runtime 2.7 : s'il manque, Windows propose de l'installer au premier
 lancement.
 
+## Pourquoi un client natif : les mesures
+
+Même serveur, même compte, Aperçu affiché puis une minute sans rien faire.
+Linux x86-64, sans carte graphique, toutes les pages de mémoire partagées
+comptées une fois (PSS) :
+
+| | Client Angular (Tauri) | Client natif |
+|---|---|---|
+| Mémoire | 256 à 285 Mo, 3 processus | **66 Mo**, 1 processus |
+| Processeur au repos | 0,6 % d'un cœur | **0,25 %** |
+| Processeur pour s'ouvrir | 1,1 à 3,1 s | **0,4 s** |
+| Exécutable | 10,1 Mo, plus WebKit | **7,1 Mo**, plus GTK |
+
+À refaire chez vous : `scripts/measure.py 60 target/release/thermobox`. Les
+chiffres de Windows, de macOS et du téléphone restent à mesurer.
+
+Sous Linux, l'application se dessine sans OpenGL : avec, elle prenait 230 Mo sur
+cette machine. Pour l'accélération graphique : `GSK_RENDERER=ngl thermobox`.
+
 ## Versions, releases et mises à jour
 
 Même logique que le client Angular et le serveur : une *rolling release*
