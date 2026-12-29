@@ -9,14 +9,15 @@ Android 11 ou plus récent, arm64. iOS viendra ensuite.
 
 | Onglet | Contenu |
 |---|---|
-| Aperçu | Les salles en tuiles, favoris d'abord, recherche ; une salle : température, consigne, courbe, contenu |
-| Mesures | Courbe et chiffres d'un élément sur 24 h, 7 j, 30 j, 1 an |
-| Gérer (gestionnaires) | Bâtiments, étages, salles ; utilisateurs, mots de passe provisoires |
-| Serveur (administrateurs) | Ressources, mises à jour disponibles, journal, PluginEngine et plugins serveur, style |
-| Compte | Autres comptes, mot de passe, thème, unité, langue |
+| Aperçu | Les salles en tuiles et leur courbe, favoris, recherche, tri, filtres, taille ; une salle : cadran de consigne, courbe, photo, boîtiers, historique, qui la voit |
+| Mesures | Jusqu'à 6 salles sur 24 h, 7 j, 30 j, 1 an, et leurs moyennes |
+| Gérer (gestionnaires) | Salles, boîtiers, comptes, groupes ; plusieurs à la fois par un appui long ; accès, mots de passe provisoires, import Excel ou CSV |
+| Plus | Profil, comptes de l'appareil, préférences, à propos ; pour les administrateurs, le serveur : alertes, mises à jour, journal, ressources, réglages |
 
-Pas encore là : notifications, alertes, droits d'accès et groupes, imports,
-photos des salles, plugins universels, installation des mises à jour du serveur.
+Sur Android, l'application suit Material 3 Expressive (couleurs du téléphone,
+mouvements, formes) ; ailleurs, le style du système.
+
+Pas encore là : les plugins universels.
 
 ## Essayer
 

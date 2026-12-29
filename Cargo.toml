@@ -14,7 +14,7 @@ path = "src/main.rs"
 [dependencies]
 # NativeUI : la version publiée. Pour travailler sur NativeUI en
 # même temps, remplacer par `path = "../nativeui/crates/nativeui"`.
-nativeui = { git = "https://github.com/IbraxTheKing/nativeui", rev = "8558dbd6b975206db642274842af8ffe2e946bb3" }
+nativeui = { git = "https://github.com/IbraxTheKing/nativeui", branch = "feature/android-expressif" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "2.12", default-features = false, features = ["tls", "json", "gzip"] }

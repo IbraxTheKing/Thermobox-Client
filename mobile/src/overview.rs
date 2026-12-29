@@ -1,31 +1,35 @@
-//! Aperçu : les salles en tuiles, par bâtiment, les favoris d'abord.
+//! Aperçu : ce qui sort de l'ordinaire en grand, puis les favoris et chaque
+//! bâtiment, en tuiles de la couleur de leur état.
 //!
 //! Une tuile est **un** widget qui se dessine (nom, température, état), pas
 //! une dizaine : c'est ce qui tient en mémoire des centaines de salles.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use nativeui::prelude::*;
 use nativeui_mobile::{Navigator, Screen};
 
-use crate::app::{app, own};
-use crate::colors::{delta_color, room_color, tint_soft, tint_strong, RoomState};
+use crate::api::models::Point as ApiPoint;
+use crate::app::{act, app, more, own, request, OrToast};
+use crate::chart::{self, Pt};
+use crate::colors::{RoomState, STATE_ORDER};
 use crate::i18n::{tr, tr1};
-use crate::model::{summaries, RoomSummary};
-use crate::{format, page, theme, ui};
+use crate::kit::{self, Headline};
+use crate::model::{summaries, Index, RoomSummary};
+use crate::{format, look, theme, ui};
 
 /// Tuiles construites d'office ; les suivantes à la demande.
 const FIRST: usize = 60;
+const SPACING: i32 = 8;
 
 pub fn tab() -> Navigator {
     let nav = Navigator::new();
     let n = nav.clone();
     nav.register("overview", move |_| {
-        let a = app();
-        let name = a.session().map(|s| a.server_label(&s.api.base)).unwrap_or_else(|| tr("Aperçu"));
-        Screen::new(name, &Overview::build(&n))
+        let o = Overview::build(&n);
+        Screen::new(tr("Aperçu"), &o)
     });
     crate::room::register(&nav);
     let _ = nav.push("overview");
@@ -35,56 +39,78 @@ pub fn tab() -> Navigator {
     nav
 }
 
-type Tile = (Canvas, Rc<RefCell<RoomSummary>>);
+type Trend = Option<Vec<Pt>>;
+
+struct Tile {
+    canvas: Canvas,
+    data: Rc<RefCell<RoomSummary>>,
+    trend: Rc<RefCell<Trend>>,
+    /// Avec sa courbe des dernières 24 heures.
+    wide: bool,
+}
 
 struct Overview {
     nav: Navigator,
+    head: Headline,
+    note: VBoxLayout,
     list: VBoxLayout,
-    state: Label,
-    search: LineEdit,
     limit: Cell<usize>,
+    search: RefCell<String>,
+    state: Cell<Option<RoomState>>,
+    building: Cell<Option<i64>>,
     /// Ce qui est construit : reconstruit seulement si les salles changent.
     shape: RefCell<Vec<(i64, bool)>>,
     tiles: RefCell<HashMap<i64, Vec<Tile>>>,
+    trends: RefCell<HashMap<i64, Trend>>,
+    asked: RefCell<HashSet<i64>>,
 }
 
 impl Overview {
     fn build(nav: &Navigator) -> ScrollArea {
         let a = app();
-        let (root, body) = page("");
-        let state = ui::dim(&tr("Chargement…"));
-        body.add_widget(&state);
-        let search = LineEdit::search();
-        search.set_placeholder_text(&tr("Rechercher une salle…"));
-        body.add_widget(&search);
-        let list = VBoxLayout::with_spacing(10);
+        let (root, body, head) = kit::titled(&tr("Aperçu"), &tr("Chargement…"));
+        let note = VBoxLayout::with_spacing(8);
+        body.add_widget(&note);
+        let list = VBoxLayout::with_spacing(SPACING);
         body.add_widget(&list);
         let me = Rc::new(Overview {
             nav: nav.clone(),
+            head,
+            note,
             list,
-            state,
-            search: search.clone(),
             limit: Cell::new(FIRST),
+            search: RefCell::default(),
+            state: Cell::new(None),
+            building: Cell::new(None),
             shape: RefCell::default(),
             tiles: RefCell::default(),
+            trends: RefCell::default(),
+            asked: RefCell::default(),
         });
+        let (m, m2) = (me.clone(), me.clone());
+        a.set_actions(
+            "overview",
+            vec![
+                act(StandardIcon::Search, &tr("Rechercher une salle"), move || m.ask_search()),
+                act(StandardIcon::Filter, &tr("Trier et filtrer"), move || m2.filters()),
+                more(StandardIcon::Refresh, &tr("Actualiser"), || app().reload_tree()),
+            ],
+        );
         let m = me.clone();
         own(&root, a.tree_changed.connect(move |_| m.render()));
         let m = me.clone();
         own(&root, a.prefs_changed.connect(move |_| m.rebuild()));
         let m = me.clone();
         // Rotation, écran partagé : la largeur des tuiles suit.
-        let width = Cell::new(tile_width());
+        let width = Cell::new(available());
         own(
             &root,
             a.info.changed().connect(move |_| {
-                if width.replace(tile_width()) != tile_width() {
+                if width.replace(available()) != available() {
                     m.rebuild();
                 }
             }),
         );
-        let m = me.clone();
-        search.text_changed().connect(move |_| m.render());
         me.render();
         root
     }
@@ -94,39 +120,75 @@ impl Overview {
         self.render();
     }
 
+    fn filtered(&self) -> bool {
+        self.state.get().is_some() || self.building.get().is_some() || !self.search.borrow().trim().is_empty()
+    }
+
     fn render(self: &Rc<Self>) {
-        let Some(tree) = app().tree() else { return };
+        let a = app();
+        let Some(tree) = a.tree() else { return };
         let mut rooms = summaries(&tree);
-        self.state.set_text(headline(&rooms));
-        let words = self.search.text();
-        if !words.trim().is_empty() {
-            rooms.retain(|r| format::matches(&format!("{} {}", r.room.name(), r.path), &words));
+        let panel = *a.style.borrow() == "panel";
+        let (title, mut sub) = headline(&rooms, panel);
+        // Un mot de saison, pas en mode Pro
+        if let Some(s) = crate::theme::season().filter(|_| !panel && !rooms.is_empty()) {
+            sub = format!("{}\n{sub}", tr(s.greeting));
         }
-        // Favoris, puis chaque bâtiment
+        self.head.set(&title, &sub);
+        let words = self.search.borrow().clone();
+        rooms.retain(|r| {
+            self.state.get().is_none_or(|s| s == r.state)
+                && self.building.get().is_none_or(|b| r.building.as_ref().is_some_and(|x| x.0 == b))
+                && (words.trim().is_empty() || format::matches(&format!("{} {}", r.room.name(), r.path), &words))
+        });
+        let (sort, size) = {
+            let p = a.prefs.borrow();
+            (p.sort.clone(), p.card_size)
+        };
+        let far = |r: &RoomSummary| r.delta.map(f64::abs).unwrap_or(-1.0);
+        rooms.sort_by(|x, y| {
+            let names = || format::cmp_names(&x.room.name(), &y.room.name());
+            match sort.as_str() {
+                "name" => names(),
+                "delta" => far(y).total_cmp(&far(x)).then_with(names),
+                "temperature" => y.room.temperature.unwrap_or(-99.0).total_cmp(&x.room.temperature.unwrap_or(-99.0)).then_with(names),
+                _ => {
+                    let k = |r: &RoomSummary| (r.building.clone().map(|b| b.1).unwrap_or_default(), r.floor.clone().map(|f| f.1).unwrap_or_default());
+                    let ((ab, af), (bb, bf)) = (k(x), k(y));
+                    format::cmp_names(&ab, &bb).then(format::cmp_names(&af, &bf)).then_with(names)
+                }
+            }
+        });
+
+        // En grand : la salle la plus loin de sa consigne
+        let first = (!self.filtered() && rooms.len() > 2)
+            .then(|| rooms.iter().filter(|r| r.state.off_setpoint()).max_by(|x, y| far(x).total_cmp(&far(y))).map(|r| r.room.id))
+            .flatten();
         let mut sections: Vec<(String, Vec<RoomSummary>)> = Vec::new();
-        let fav: Vec<_> = rooms.iter().filter(|r| r.room.favorite).cloned().collect();
-        if !fav.is_empty() {
+        if let Some(r) = first.and_then(|id| rooms.iter().find(|r| r.room.id == id)) {
+            sections.push((String::new(), vec![r.clone()]));
+        }
+        let by_place = sort == "place";
+        let fav: Vec<_> = rooms.iter().filter(|r| r.room.favorite && Some(r.room.id) != first).cloned().collect();
+        if !fav.is_empty() && by_place {
             sections.push((tr("Favoris"), fav));
         }
-        rooms.sort_by(|a, b| {
-            let k = |r: &RoomSummary| (r.building.clone().map(|b| b.1).unwrap_or_default(), r.floor.clone().map(|f| f.1).unwrap_or_default());
-            let ((ab, af), (bb, bf)) = (k(a), k(b));
-            format::cmp_names(&ab, &bb).then(format::cmp_names(&af, &bf)).then(format::cmp_names(&a.room.name(), &b.room.name()))
-        });
-        for r in rooms.into_iter().filter(|r| !r.room.favorite) {
-            let name = r.building.clone().map(|b| b.1).unwrap_or_else(|| tr("Sans bâtiment"));
+        for r in rooms.into_iter().filter(|r| Some(r.room.id) != first && !(by_place && r.room.favorite)) {
+            let name = if by_place { r.building.clone().map(|b| b.1).unwrap_or_else(|| tr("Sans bâtiment")) } else { tr("Toutes les salles") };
             match sections.last_mut() {
                 Some((n, l)) if *n == name => l.push(r),
                 _ => sections.push((name, vec![r])),
             }
         }
+
         let shape: Vec<(i64, bool)> = sections.iter().flat_map(|(_, l)| l.iter().map(|r| (r.room.id, r.room.favorite))).collect();
+        self.unattached();
         if shape == *self.shape.borrow() && !shape.is_empty() {
             let tiles = self.tiles.borrow();
-            for (c, data) in sections.iter().flat_map(|s| &s.1).filter_map(|r| tiles.get(&r.room.id).map(|t| (t, r))).flat_map(|(t, r)| t.iter().map(move |t| (t, r))) {
-                if *c.1.borrow() != *data {
-                    *c.1.borrow_mut() = data.clone();
-                    c.0.update();
+            for r in sections.iter().flat_map(|s| &s.1) {
+                for t in tiles.get(&r.room.id).into_iter().flatten().filter(|t| *t.data.borrow() != *r) {
+                    *t.data.borrow_mut() = r.clone();
+                    paint(t);
                 }
             }
             return;
@@ -135,116 +197,325 @@ impl Overview {
         self.tiles.borrow_mut().clear();
         *self.shape.borrow_mut() = shape.clone();
         if shape.is_empty() {
-            self.list.add_widget(&ui::empty_state(StandardIcon::Home, &tr("Aucune salle"), &if words.trim().is_empty() { tr("Aucune salle ne t'est ouverte sur ce serveur.") } else { String::new() }));
-            return;
+            return self.empty();
         }
+        let columns = columns(size);
+        let width = (available() - SPACING * (columns - 1)) / columns;
         let mut left = self.limit.get();
+        let mut at = 0;
         for (name, rooms) in sections {
             if left == 0 {
                 break;
             }
-            self.list.add_widget(&Label::styled(&name, TextStyle::Title));
+            if name.is_empty() {
+                self.list.add_widget(&self.tile(rooms[0].clone(), available(), true, 0));
+                left -= 1;
+                continue;
+            }
+            self.list.add_widget(&kit::section(&name));
             let flow = FlowLayout::new();
-            flow.set_spacing(10);
-            flow.set_item_width(tile_width());
+            flow.set_spacing(SPACING);
+            flow.set_item_width(width);
             for r in rooms.into_iter().take(left) {
                 left -= 1;
-                flow.add_widget(&self.tile(r));
+                at += 1;
+                flow.add_widget(&self.tile(r, width, columns == 1, at));
             }
             self.list.add_widget(&flow);
         }
         let rest = shape.len().saturating_sub(self.limit.get());
         if rest > 0 {
-            let more = PushButton::new(&tr1("Afficher la suite ({0} salles)", rest));
+            let b = PushButton::new(&tr1("Afficher la suite ({0} salles)", rest));
+            b.set_style(ButtonStyle::Tonal);
+            kit::action(&b, true);
             let me = self.clone();
-            more.clicked().connect(move |_| {
+            b.clicked().connect(move |_| {
                 me.limit.set(me.limit.get() + FIRST);
                 // Après le clic : le bouton lui-même va disparaître.
                 let me = me.clone();
                 Timer::single_shot(0, move || me.rebuild());
             });
-            self.list.add_widget(&more);
+            self.list.add_widget(&b);
         }
+        self.load_trends();
     }
 
-    fn tile(&self, r: RoomSummary) -> VBoxLayout {
+    fn empty(self: &Rc<Self>) {
+        if !self.filtered() {
+            self.list.add_widget(&ui::empty_state(StandardIcon::Home, &tr("Aucune salle"), &tr("Aucune salle ne t'est ouverte sur ce serveur.")));
+            return;
+        }
+        self.list.add_widget(&ui::empty_state(StandardIcon::Search, &tr("Rien ne correspond à ta recherche"), ""));
+        let b = PushButton::new(&tr("Effacer les filtres"));
+        b.set_style(ButtonStyle::Tonal);
+        b.set_halign(Align::Center);
+        let me = self.clone();
+        b.clicked().connect(move |_| {
+            me.state.set(None);
+            me.building.set(None);
+            me.search.borrow_mut().clear();
+            let me = me.clone();
+            Timer::single_shot(0, move || me.rebuild());
+        });
+        self.list.add_widget(&b);
+    }
+
+    /// Boîtiers qui ne comptent dans aucune salle : à ranger.
+    fn unattached(&self) {
+        let a = app();
+        let n = a.tree().map(|t| Index::new(&t).unattached_devices()).unwrap_or(0);
+        self.note.clear();
+        if n == 0 || !a.session().is_some_and(|s| s.admin()) {
+            return;
+        }
+        let mut g = kit::Group::new();
+        g.info(StandardIcon::Wifi, &tr1("{0} boîtier(s) à ranger", n), &tr("Leurs mesures ne comptent dans aucune salle tant qu'ils ne sont pas rattachés."));
+        self.note.add_widget(&g.build());
+    }
+
+    // ── Chercher, trier, filtrer ────────────────────────────────────────
+
+    fn ask_search(self: &Rc<Self>) {
+        let v = VBoxLayout::with_spacing(8);
+        let e = LineEdit::search();
+        e.set_placeholder_text(&tr("Rechercher une salle…"));
+        e.set_text(self.search.borrow().clone());
+        v.add_widget(&e);
+        let (me, ee) = (self.clone(), e.clone());
+        let d = kit::dialog(&tr("Rechercher une salle"), &v, &tr("Rechercher"), move || {
+            *me.search.borrow_mut() = ee.text().trim().to_string();
+            me.rebuild();
+            true
+        });
+        let (me, ee) = (self.clone(), e.clone());
+        e.return_pressed().connect(move |_| {
+            *me.search.borrow_mut() = ee.text().trim().to_string();
+            d.close();
+            me.rebuild();
+        });
+        e.set_focus();
+    }
+
+    fn filters(self: &Rc<Self>) {
+        let a = app();
+        let Some(tree) = a.tree() else { return };
+        let all = summaries(&tree);
+        let v = VBoxLayout::with_spacing(16);
+        let mut states: Vec<(Option<RoomState>, String)> = vec![(None, format!("{} ({})", tr("Toutes"), all.len()))];
+        for s in STATE_ORDER {
+            let n = all.iter().filter(|r| r.state == s).count();
+            if n > 0 {
+                states.push((Some(s), format!("{} ({n})", look::label(s))));
+            }
+        }
+        let state = Rc::new(Cell::new(self.state.get()));
+        let s = state.clone();
+        kit::field(&v, &tr("État"), &kit::combo(&states, &self.state.get(), move |x| s.set(x)));
+        let mut places: Vec<(Option<i64>, String)> = vec![(None, tr("Tous les bâtiments"))];
+        places.extend(Index::new(&tree).buildings().iter().map(|b| (Some(b.id), b.name())));
+        let building = Rc::new(Cell::new(self.building.get()));
+        let b = building.clone();
+        kit::field(&v, &tr("Bâtiment"), &kit::combo(&places, &self.building.get(), move |x| b.set(x)));
+        let sorts: Vec<(String, String)> = [("place", tr("Par bâtiment")), ("name", tr("Nom")), ("delta", tr("Écart à la consigne")), ("temperature", tr("Température"))]
+            .map(|(k, l)| (k.to_string(), l))
+            .to_vec();
+        let (now_sort, now_size) = {
+            let p = a.prefs.borrow();
+            (p.sort.clone(), size_key(p.card_size))
+        };
+        let sort = Rc::new(RefCell::new(now_sort.clone()));
+        let s = sort.clone();
+        kit::field(&v, &tr("Trier"), &kit::combo(&sorts, &now_sort, move |x| *s.borrow_mut() = x));
+        let size = Rc::new(Cell::new(now_size));
+        let s = size.clone();
+        kit::field(&v, &tr("Cartes"), &kit::choice(&[(0, tr("Petites")), (1, tr("Moyennes")), (2, tr("Grandes"))], &now_size, move |x| s.set(x)));
+        let me = self.clone();
+        kit::dialog(&tr("Trier et filtrer"), &v, &tr("Appliquer"), move || {
+            me.state.set(state.get());
+            me.building.set(building.get());
+            {
+                let a = app();
+                let mut p = a.prefs.borrow_mut();
+                p.sort = sort.borrow().clone();
+                p.card_size = [0.8, 1.0, 1.4][size.get()];
+                p.save();
+            }
+            me.rebuild();
+            true
+        });
+    }
+
+    // ── Tuiles ──────────────────────────────────────────────────────────
+
+    fn tile(self: &Rc<Self>, r: RoomSummary, width: i32, wide: bool, at: usize) -> VBoxLayout {
         let c = Canvas::new();
-        c.set_minimum_size(tile_width(), 112);
+        c.set_minimum_size(width, if wide { 148 } else if width < 140 { 104 } else { 120 });
         c.set_hexpand(true);
         c.set_vexpand(true);
-        c.set_corner_radius(12);
-        let id = r.room.id;
-        c.set_accessible_name(&format!("{}, {}", r.room.name(), format::with_symbol(r.room.temperature)));
-        let data = Rc::new(RefCell::new(r));
-        let d = data.clone();
-        c.on_draw(move |w, h| draw(&d.borrow(), w, h));
+        c.set_corner_radius(if wide { 32 } else { 28 });
+        // Un coin marqué, un sur deux : la rangée n'est pas une grille.
+        c.add_native_class(["shape-bl", "shape-tl", "shape-tr", "shape-br"][at % 4]);
+        let (id, name, favorite) = (r.room.id, r.room.name(), r.room.favorite);
+        c.set_accessible_name(&format!("{name}, {}, {}", format::with_symbol(r.room.temperature), look::label(r.state)));
+        let t = Tile { canvas: c.clone(), data: Rc::new(RefCell::new(r)), trend: Rc::new(RefCell::new(self.trends.borrow().get(&id).cloned().flatten())), wide };
+        let (d, trend) = (t.data.clone(), t.trend.clone());
+        c.on_draw(move |w, h| draw(&d.borrow(), trend.borrow().as_deref(), w, h, wide));
+        paint(&t);
         let nav = self.nav.clone();
         c.on_click(move || {
             let _ = nav.push(&format!("room/{id}"));
         });
-        self.tiles.borrow_mut().entry(id).or_default().push((c.clone(), data));
+        c.set_context_menu(Some(ui::menu(vec![
+            ui::item("favorite", &if favorite { tr("Retirer des favoris") } else { tr("Ajouter aux favoris") }).with_icon(StandardIcon::Star),
+            ui::item("copy", &tr("Copier le nom")).with_icon(StandardIcon::Copy),
+        ])));
+        c.on_menu(move |m| match m {
+            "favorite" => app().toggle_favorite(id),
+            _ => app().app.set_clipboard_text(&name).or_toast(),
+        });
+        self.tiles.borrow_mut().entry(id).or_default().push(t);
         // La grille impose la largeur de ses éléments et oublie leur hauteur :
         // une boîte garde celle de la tuile.
         let cell = VBoxLayout::new();
         cell.add_widget(&c);
         cell
     }
+
+    /// La courbe des dernières 24 heures, pour les tuiles qui la montrent.
+    fn load_trends(self: &Rc<Self>) {
+        let ids: Vec<i64> = {
+            let (tiles, known, mut asked) = (self.tiles.borrow(), self.trends.borrow(), self.asked.borrow_mut());
+            tiles.iter().filter(|(id, l)| l.iter().any(|t| t.wide) && !known.contains_key(id) && asked.insert(**id)).map(|(id, _)| *id).take(50).collect()
+        };
+        if ids.is_empty() {
+            return;
+        }
+        let end = chrono::Local::now();
+        let start = end - chrono::Duration::hours(24);
+        let (me, list) = (self.clone(), ids.iter().map(i64::to_string).collect::<Vec<_>>().join(","));
+        request(
+            move |a| a.get::<HashMap<String, Vec<ApiPoint>>>("/climate/averages", &[("ids", list), ("start", format::instant(start)), ("end", format::instant(end)), ("points", "32".into())]),
+            move |r| {
+                let Ok(m) = r else { return };
+                for id in ids {
+                    let points = m.get(&id.to_string()).map(|l| chart::points_of(l)).filter(|p| p.len() > 1);
+                    for t in me.tiles.borrow().get(&id).into_iter().flatten() {
+                        *t.trend.borrow_mut() = points.clone();
+                        t.canvas.update();
+                    }
+                    me.trends.borrow_mut().insert(id, points);
+                }
+            },
+        );
+    }
 }
 
-/// Deux colonnes sur un téléphone, davantage sur une tablette.
-fn tile_width() -> i32 {
+/// La couleur est celle du widget : l'onde et la page qui s'ouvre la suivent.
+fn paint(t: &Tile) {
+    t.canvas.set_background(Some(look::room(&t.data.borrow()).background));
+    t.canvas.update();
+}
+
+/// Largeur offerte aux tuiles.
+fn available() -> i32 {
     let a = app();
     let w = match a.info.metrics().width as i32 {
         0 => a.win.width(),
         w => w,
     };
-    let w = (w - 32).max(200);
-    let n = (w / 170).max(2);
-    (w - 10 * (n - 1)) / n
+    (w - 32).clamp(200, 720)
 }
 
-fn headline(rooms: &[RoomSummary]) -> String {
-    let heat = rooms.iter().filter(|r| r.state == RoomState::Heating).count();
-    let hot = rooms.iter().filter(|r| r.state == RoomState::TooHot).count();
-    let mut t = format::plural(rooms.len(), &tr("salle"), &tr("salles"));
+fn size_key(size: f64) -> usize {
+    if size < 0.95 {
+        0
+    } else if size < 1.25 {
+        1
+    } else {
+        2
+    }
+}
+
+/// Deux tuiles de front sur un téléphone en taille moyenne.
+fn columns(size: f64) -> i32 {
+    let w = [108, 165, 300][size_key(size)];
+    ((available() + SPACING) / (w + SPACING)).max(1)
+}
+
+fn headline(rooms: &[RoomSummary], panel: bool) -> (String, String) {
+    if rooms.is_empty() {
+        return (tr("Aperçu"), String::new());
+    }
+    let n = |s: RoomState| rooms.iter().filter(|r| r.state == s).count();
+    let (heat, hot, unknown) = (n(RoomState::Heating), n(RoomState::TooHot), n(RoomState::Unknown));
+    let mut parts = Vec::new();
     if heat > 0 {
-        t += &format!(" · {}", tr1("{0} en chauffe", heat));
+        parts.push(tr1("{0} en chauffe", heat));
     }
     if hot > 0 {
-        t += &format!(" · {}", tr1("{0} trop chaude(s)", hot));
+        parts.push(tr1("{0} trop chaude(s)", hot));
     }
-    t
+    if unknown > 0 {
+        parts.push(tr1("{0} sans mesure", unknown));
+    }
+    let count = format::plural(rooms.len(), &tr("salle"), &tr("salles"));
+    let sub = if parts.is_empty() { count } else { format!("{count} : {}", parts.join(", ")) };
+    let title = if panel {
+        tr("Aperçu")
+    } else if heat + hot + unknown == 0 {
+        if rooms.len() > 1 { tr("Il fait bon partout.") } else { tr("Il fait bon.") }
+    } else if (heat + hot) * 2 <= rooms.len() {
+        tr("Il fait bon.")
+    } else if heat >= hot {
+        tr("Ça chauffe.")
+    } else {
+        tr("Il fait chaud.")
+    };
+    (title, sub)
 }
 
-fn draw(r: &RoomSummary, w: f64, h: f64) -> Drawing {
-    let dark = theme::dark();
-    let a = app();
-    let p = a.prefs.borrow();
-    let panel = *a.style.borrow() == "panel";
-    let base = if dark { Color::hex("#1f1f1f") } else { Color::hex("#ffffff") };
-    let col = room_color(r.room.temperature, r.room.setpoint_value(), panel || p.home_colors == "delta", p.tolerance);
-    let (bg, ink, strong) = if panel {
-        let c = delta_color(r.delta, dark, p.tolerance);
-        (c.background, c.text, c.text)
-    } else {
-        (tint_soft(col, base, dark), if dark { Color::hex("#eef2f0") } else { Color::hex("#1b1b1b") }, tint_strong(col, dark))
-    };
+fn draw(r: &RoomSummary, trend: Option<&[Pt]>, w: f64, h: f64, wide: bool) -> Drawing {
+    let l = look::room(r);
     let mut d = Drawing::new();
-    d.fill(Path::rounded_rect(Rect::new(0.0, 0.0, w, h), 12.0), bg);
-    d.push_clip(Rect::new(0.0, 0.0, w - 10.0, h));
-    d.text_weighted(14.0, 13.0, r.room.name(), 14.0, FontWeight::Semibold, ink, TextAlign::Start, TextBaseline::Top);
-    d.text(14.0, 34.0, format!("{}°", format::t(r.room.temperature)), 34.0, ink, TextAlign::Start, TextBaseline::Top);
-    let state = match r.state {
-        RoomState::Stable => tr("Confortable"),
-        RoomState::Heating => tr("Chauffe"),
-        RoomState::TooHot => tr("Un peu chaud"),
-        RoomState::Unknown => tr("Pas de mesure"),
-    };
+    // Sous Android, le fond et sa forme sont ceux de la vue.
+    if !cfg!(target_os = "android") {
+        d.fill(Path::rounded_rect(Rect::new(0.0, 0.0, w, h), 28.0), l.background);
+    }
+    let small = w < 140.0;
+    let x = if small { 14.0 } else { 20.0 };
+    if let (true, Some(t)) = (wide, trend) {
+        chart::sparkline(&mut d, Rect::new(w * 0.56, h * 0.24, w * 0.44 - 24.0, h * 0.5), t, l.detail, false, 4.0);
+    }
+    d.push_clip(Rect::new(0.0, 0.0, w - x * 0.7, h));
+    let (name, temp) = if wide { (17.0, 56.0) } else if small { (13.0, 28.0) } else { (14.0, 36.0) };
+    d.text_weighted(x, 18.0, r.room.name(), name, FontWeight::Semibold, l.ink, TextAlign::Start, TextBaseline::Top);
+    d.text_weighted(x, h / 2.0 + 2.0, format!("{}°", format::t(r.room.temperature)), temp, FontWeight::Bold, l.ink, TextAlign::Start, TextBaseline::Middle);
+    let state = format!("{}{}", look::sign(r.state), look::label(r.state));
     let line = match r.room.setpoint_value() {
-        Some(sp) => format!("{state} · {}°", format::t(Some(sp))),
-        None => state,
+        Some(sp) if !small => format!("{state}, {}°", format::t(Some(sp))),
+        _ => state,
     };
-    d.text_weighted(14.0, h - 13.0, line, 12.0, FontWeight::Semibold, strong, TextAlign::Start, TextBaseline::Bottom);
+    d.text_weighted(x, h - 16.0, line, if wide { 14.0 } else { 12.0 }, FontWeight::Semibold, l.detail, TextAlign::Start, TextBaseline::Bottom);
     d.pop_clip();
+    if r.room.favorite && !small && !wide {
+        star(&mut d, w - 24.0, 26.0, 7.0, l.detail);
+    }
+    let _ = theme::dark;
     d
+}
+
+fn star(d: &mut Drawing, cx: f64, cy: f64, r: f64, c: Color) {
+    let mut p = Path::new();
+    for i in 0..10 {
+        let a = -std::f64::consts::FRAC_PI_2 + i as f64 * std::f64::consts::PI / 5.0;
+        let k = if i % 2 == 0 { r } else { r * 0.45 };
+        let (x, y) = (cx + k * a.cos(), cy + k * a.sin());
+        if i == 0 {
+            p.move_to(x, y);
+        } else {
+            p.line_to(x, y);
+        }
+    }
+    p.close();
+    d.fill(p, c);
 }

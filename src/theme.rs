@@ -97,6 +97,8 @@ pub fn dark() -> bool {
 
 /// Vrai : les couleurs du système par défaut, au lieu du vert de ThermoBox
 /// (Android 12 et plus récent, où l'utilisateur choisit les siennes).
+///
+/// Les réglages de l'appareil peuvent les refuser (`system_colors`).
 pub static SYSTEM_COLORS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Couleur d'accent effective (`None` : celle du système).
@@ -104,13 +106,14 @@ pub fn accent() -> Option<Color> {
     let a = app();
     let choice = a.prefs.borrow().accent.clone();
     let dk = dark();
-    if choice == "default" && !SYSTEM_COLORS.load(std::sync::atomic::Ordering::Relaxed) {
+    let system = SYSTEM_COLORS.load(std::sync::atomic::Ordering::Relaxed) && a.prefs.borrow().system_colors;
+    if choice == "default" && !system {
         if let Some(s) = season() {
             return Some(palette_color(s.h, s.c, dk));
         }
         return Some(DEFAULT_ACCENT);
     }
-    if choice == "system" || SYSTEM_COLORS.load(std::sync::atomic::Ordering::Relaxed) {
+    if choice == "system" || system {
         return None;
     }
     if let Some(p) = PALETTES.iter().find(|p| p.id == choice) {

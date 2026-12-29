@@ -24,6 +24,10 @@ pub mod format;
 pub mod i18n;
 #[path = "../../src/model.rs"]
 pub mod model;
+#[path = "../../src/guide.rs"]
+pub mod guide;
+#[path = "../../src/notify.rs"]
+pub mod notify;
 #[path = "../../src/pages/server_plugins.rs"]
 pub mod server_plugins;
 #[path = "../../src/store.rs"]
@@ -36,12 +40,16 @@ pub mod ui;
 pub mod work;
 
 mod account;
+mod alerts;
 #[path = "app.rs"]
 pub mod app;
+mod kit;
 mod login;
+mod look;
 mod manage;
 mod measurements;
 mod overview;
+mod people;
 mod room;
 mod server;
 
@@ -92,63 +100,6 @@ nativeui_mobile::entry_point!(launch);
 #[cfg(target_os = "android")]
 fn sdk() -> i32 {
     nativeui::native::android::with_activity(|env, _| env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?.i()).unwrap_or(30)
-}
-
-/// Une page qui défile. Son titre est celui de l'écran, dans la barre du haut.
-pub(crate) fn page(subtitle: &str) -> (ScrollArea, VBoxLayout) {
-    let scroll = ScrollArea::new();
-    let body = VBoxLayout::with_spacing(12);
-    body.set_margins(Margins { left: 16, top: 8, right: 16, bottom: 24 });
-    if !subtitle.is_empty() {
-        body.add_widget(&ui::dim(subtitle));
-    }
-    scroll.set_widget(&body);
-    (scroll, body)
-}
-
-/// Page sans barre du haut (connexion) : grand titre, sous-titre, contenu.
-pub(crate) fn titled(title: &str, subtitle: &str) -> (ScrollArea, VBoxLayout) {
-    let scroll = ScrollArea::new();
-    let body = VBoxLayout::with_spacing(14);
-    body.set_margins(Margins { left: 16, top: 14, right: 16, bottom: 24 });
-    let head = VBoxLayout::with_spacing(2);
-    let t = Label::styled(title, TextStyle::LargeTitle);
-    t.set_word_wrap(true);
-    head.add_widget(&t);
-    if !subtitle.is_empty() {
-        head.add_widget(&ui::dim(subtitle));
-    }
-    body.add_widget(&head);
-    scroll.set_widget(&body);
-    (scroll, body)
-}
-
-/// Une ligne à toucher : icône, titre, détail, chevron.
-pub(crate) fn row(icon: StandardIcon, title: &str, detail: &str, go: Option<Box<dyn Fn()>>) -> HBoxLayout {
-    let r = HBoxLayout::with_spacing(16);
-    r.set_minimum_size(0, 56);
-    let i = Icon::sized(icon, 24);
-    i.set_tone(Tone::Dim);
-    i.set_valign(Align::Center);
-    r.add_widget(&i);
-    let t = VBoxLayout::with_spacing(1);
-    t.set_hexpand(true);
-    t.set_valign(Align::Center);
-    let l = Label::styled(title, TextStyle::Heading);
-    l.set_word_wrap(true);
-    t.add_widget(&l);
-    if !detail.is_empty() {
-        t.add_widget(&ui::dim(detail));
-    }
-    r.add_widget(&t);
-    if let Some(go) = go {
-        let c = Icon::sized(StandardIcon::ChevronRight, 16);
-        c.set_tone(Tone::Dim);
-        c.set_valign(Align::Center);
-        r.add_widget(&c);
-        r.on_click(go);
-    }
-    r
 }
 
 /// Champ avec son étiquette, reliés pour les lecteurs d'écran.
