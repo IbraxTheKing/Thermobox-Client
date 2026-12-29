@@ -48,6 +48,15 @@ acc = {"key": key, "server": base, "user": r["user"], "token": r["token"], "expi
 (d / "accounts.json").write_text(json.dumps({"list": [acc], "active": key}))
 q = urllib.request.Request(base + "/api/v2/hierarchy/tree", headers={"Authorization": "Bearer " + r["token"]})
 rooms = [n for n in json.load(urllib.request.urlopen(q))["nodes"] if n["kind"] == "ROOM"]
+# The demo server has no photos: some free ones, for most of the rooms.
+for k, n in zip([1031, 180, 366, 1076, 225, 1048, 20, 1067], [n for i, n in enumerate(rooms[:12]) if i % 3 != 2]):
+    try:
+        with urllib.request.urlopen(f"https://picsum.photos/id/{k}/900/1200", timeout=20) as p:
+            q = urllib.request.Request(f"{base}/api/v2/rooms/{n['id']}/image", p.read(), {"Content-Type": "image/jpeg", "Authorization": "Bearer " + r["token"]}, method="PUT")
+        urllib.request.urlopen(q)
+        n["image"] = 1
+    except Exception as e:
+        print("no photo", k, e, file=sys.stderr)
 pick = lambda photo: next((str(n["id"]) for n in rooms if bool(n.get("image")) == photo), str(rooms[0]["id"]))
 pathlib.Path("/tmp/salles").write_text(pick(True) + " " + pick(False))
 PY
