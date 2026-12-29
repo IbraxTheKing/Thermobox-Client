@@ -412,9 +412,7 @@ fn viewers(id: i64, name: &str) {
                 v.add_widget(&ui::wrap(&if l.is_empty() { tr("Aucun") } else { l.join(", ") }));
             }
             let d = Dialog::new(&app().win, &title);
-            let s = ScrollArea::new();
-            s.set_widget(&v);
-            d.set_content(&s);
+            d.set_content(&kit::scrolled(&v));
             d.add_button("ok", &tr("Fermer"), ButtonRole::Default);
             let dd = d.clone();
             d.response().connect(move |_| dd.close());

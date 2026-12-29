@@ -374,9 +374,7 @@ fn handover(list: Vec<(String, String, Option<String>)>) {
     }
     v.add_widget(&g.build());
     let d = Dialog::new(&app().win, &tr("À transmettre maintenant"));
-    let s = ScrollArea::new();
-    s.set_widget(&v);
-    d.set_content(&s);
+    d.set_content(&kit::scrolled(&v));
     d.add_button("copy", &tr("Copier"), ButtonRole::Default);
     d.add_button("done", &tr("Terminé"), ButtonRole::Cancel);
     let text = list.iter().map(|(u, p, _)| format!("{u}\t{p}")).collect::<Vec<_>>().join("\n");
