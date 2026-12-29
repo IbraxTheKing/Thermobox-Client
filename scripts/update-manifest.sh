@@ -21,8 +21,13 @@ cd "$work"
 key=""
 if [ -n "${THERMOBOX_SIGNING_KEY:-}" ]; then
   key="$work/key.pem"
-  printf '%s\n' "$THERMOBOX_SIGNING_KEY" > "$key"
-  chmod 600 "$key"
+  # A secret pasted on one line, or without its BEGIN / END lines, is the same key
+  body=$(printf '%s' "$THERMOBOX_SIGNING_KEY" | sed -E 's/-----[A-Z ]+-----//g; s/\\n//g' | tr -d '[:space:]"')
+  (umask 077; printf -- '-----BEGIN PRIVATE KEY-----\n%s\n-----END PRIVATE KEY-----\n' "$(fold -w 64 <<<"$body")" > "$key")
+  if ! openssl pkey -in "$key" -noout 2>/dev/null; then
+    echo "::error::The secret THERMOBOX_SIGNING_KEY is not a private key: put the whole content of thermobox-update.pem there (README, « Mises à jour »)."
+    exit 1
+  fi
 else
   echo "::notice::No THERMOBOX_SIGNING_KEY secret: latest.json without signatures (SHA-256 only)."
 fi
