@@ -161,7 +161,7 @@ impl Measurements {
                 let (mut series, mut lines) = (Vec::new(), Vec::new());
                 for (i, room) in rooms.iter().enumerate() {
                     let points = m.get(&room.room.id.to_string()).map(|l| chart::points_of(l)).unwrap_or_default();
-                    let color = if i == 0 { theme::accent_shown() } else { chart::series_color(i, dark) };
+                    let color = chart::series_color(i, dark);
                     if let Some(s) = chart::stats(&points) {
                         lines.push((room.clone(), color, s, chart::in_target(&points, room.room.setpoint_value())));
                     }

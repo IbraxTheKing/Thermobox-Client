@@ -459,7 +459,7 @@ fn headline(rooms: &[RoomSummary], panel: bool) -> (String, String) {
         parts.push(tr1("{0} sans mesure", unknown));
     }
     let count = format::plural(rooms.len(), &tr("salle"), &tr("salles"));
-    let sub = if parts.is_empty() { count } else { format!("{count} : {}", parts.join(", ")) };
+    let sub = if parts.is_empty() { count } else { format!("{count}{} {}", if crate::i18n::english() { ":" } else { " :" }, parts.join(", ")) };
     let title = if panel {
         tr("Aperçu")
     } else if heat + hot + unknown == 0 {
