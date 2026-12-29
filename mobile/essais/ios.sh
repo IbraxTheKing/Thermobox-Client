@@ -17,10 +17,11 @@ xcrun simctl boot "$device" || true
 xcrun simctl bootstatus "$device" -b >/dev/null
 xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 || true
 
-# A plain picture under the status bar: the launch screen, still there.
+# One plain colour under the status bar: the launch screen, still there.
 blank() {
-    sips -c 400 400 -Z 40 -s format bmp "$1" --out /tmp/centre.bmp >/dev/null
-    python3 -c "import sys; d=open('/tmp/centre.bmp','rb').read()[200:]; sys.exit(0 if len(set(d)) < 6 else 1)"
+    sips -Z 200 -s format bmp "$1" --out /tmp/screen.bmp >/dev/null
+    # A BMP starts with the bottom row: the last tenth is the status bar.
+    python3 -c "import sys; d=open('/tmp/screen.bmp','rb').read()[200:]; sys.exit(0 if len(set(d[:len(d)*9//10])) < 6 else 1)"
 }
 
 # Slow, or blocked? What the app is doing, then a second look.
