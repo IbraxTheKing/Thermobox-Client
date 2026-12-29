@@ -1473,6 +1473,8 @@ fn spans_of(text: &str) -> Vec<TextSpan> {
 /// Largeur approchée d'un nombre (chiffres tabulaires de Segoe UI, SF,
 /// Cantarell : environ 0,55 em ; virgule, point et signe plus étroits).
 fn digits_width(t: &str, size: f64) -> f64 {
+    // Sous Linux, les chiffres d'Inter et d'Adwaita Sans sont plus larges
+    let wide = if cfg!(target_os = "linux") { 1.26 } else { 1.0 };
     t.chars()
         .map(|c| match c {
             '0'..='9' => 0.5,
@@ -1481,6 +1483,7 @@ fn digits_width(t: &str, size: f64) -> f64 {
             _ => 0.5,
         })
         .sum::<f64>()
+        * wide
         * size
 }
 

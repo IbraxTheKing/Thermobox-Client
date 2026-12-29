@@ -108,10 +108,10 @@ abstract class CargoBuild extends DefaultTask {
                 // ring compile du C
                 environment "CC_${triple.replace('-', '_')}", new File(bin, "${triple}${minSdk}-clang$cmd").path
                 environment "AR_${triple.replace('-', '_')}", new File(bin, os.contains('win') ? 'llvm-ar.exe' : 'llvm-ar').path
-                commandLine(['cargo', 'build', '-p', crate, '--lib', '--target', triple] + (optimized ? ['--profile', 'mobile'] : []))
+                commandLine(['cargo', 'build', '-p', crate, '--lib', '--target', triple] + (optimized ? ['--release'] : []))
             }
             fs.copy {
-                from "$root/target/$triple/${optimized ? 'mobile' : 'debug'}/lib${crate.replace('-', '_')}.so"
+                from "$root/target/$triple/${optimized ? 'release' : 'debug'}/lib${crate.replace('-', '_')}.so"
                 into output.dir(abi)
             }
         }
