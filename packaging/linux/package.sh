@@ -37,7 +37,7 @@ Section: utils
 Priority: optional
 Architecture: amd64
 Depends: libgtk-4-1 (>= 4.12), libadwaita-1-0 (>= 1.4), librsvg2-common
-Maintainer: Ibrahim Bensaad <IbraxTheKing@users.noreply.github.com>
+Maintainer: IbraxTheKing <IbraxTheKing@users.noreply.github.com>
 Homepage: https://github.com/IbraxTheKing/Thermobox-Client
 Description: ThermoBox, native client
  Temperature monitoring per building, floor and room (GTK 4 / libadwaita).
