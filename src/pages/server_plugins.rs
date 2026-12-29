@@ -407,8 +407,14 @@ fn show_plugins(host: &VBoxLayout, plugins: Vec<Plugin>) {
             &tr("Envoyez une archive .tbsplugin : rien ne tourne avant que vous ayez approuvé ce qu'elle demande."),
         ));
     }
+    let new = ui::arrivals("server-plugins", plugins.iter().map(|p| p.id.clone()));
     for p in plugins {
-        host.add_widget(&card_of(host, p));
+        let fresh = new.contains(&p.id);
+        let card = card_of(host, p);
+        host.add_widget(&card);
+        if fresh {
+            ui::enter(&card);
+        }
     }
 }
 
@@ -431,6 +437,7 @@ fn upload(host: VBoxLayout) {
 
 fn card_of(host: &VBoxLayout, p: Plugin) -> Card {
     let card = Card::new();
+    let me = ui::any(&card);
     card.set_class("panel", true);
     let v = VBoxLayout::with_spacing(10);
     let head = HBoxLayout::with_spacing(10);
@@ -538,7 +545,7 @@ fn card_of(host: &VBoxLayout, p: Plugin) -> Card {
                 true,
                 move || {
                     let (h, id) = (h.clone(), id.clone());
-                    call(move |a| a.delete::<Value>(&format!("/server-plugins/{id}")), move |_| load_plugins(h.clone()));
+                    call(move |a| a.delete::<Value>(&format!("/server-plugins/{id}")), move |_| ui::leave(me, move || load_plugins(h)));
                 },
             );
         });
