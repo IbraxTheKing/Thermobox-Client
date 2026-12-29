@@ -54,6 +54,19 @@ pub fn page() -> ScrollArea {
     server.set_placeholder_text("thermobox.exemple.fr");
     server.set_keyboard(KeyboardInput::Url, ReturnKey::Next);
     labelled(&v, &tr("Serveur"), &server);
+    let (s, u) = (server.clone(), user.clone());
+    v.add_widget(&crate::nearby::list(move |found| {
+        let mut g = Group::new();
+        for f in found {
+            let (name, detail) = crate::nearby::label(f);
+            let (s, u, base) = (s.clone(), u.clone(), f.base.clone());
+            g.go(StandardIcon::Server, &name, &detail, move || {
+                s.set_text(api::readable(&base));
+                u.set_focus();
+            });
+        }
+        g.build()
+    }));
     user.set_keyboard(KeyboardInput::Text, ReturnKey::Next);
     labelled(&v, &tr("Nom d'utilisateur"), &user);
     labelled(&v, &tr("Mot de passe"), &password);
@@ -110,7 +123,7 @@ pub fn page() -> ScrollArea {
                             let (host, fp) = e.certificate.clone().unwrap();
                             let go = go.clone();
                             ui::trust_dialog(&host, &fp, move || go.click());
-                            e.message
+                            tr("Compare l'empreinte du certificat pour continuer.")
                         }
                         Err(e) if e.is(401) => tr("Nom d'utilisateur ou mot de passe incorrect"),
                         Err(e) if e.is(429) => tr("Trop de tentatives : réessaie dans quelques minutes"),

@@ -18,6 +18,10 @@ pub mod audit;
 pub mod chart;
 #[path = "../../src/colors.rs"]
 pub mod colors;
+#[path = "../../src/discovery.rs"]
+pub mod discovery;
+#[path = "../../src/https.rs"]
+pub mod https;
 #[path = "../../src/format.rs"]
 pub mod format;
 #[path = "../../src/i18n.rs"]
@@ -26,6 +30,8 @@ pub mod i18n;
 pub mod model;
 #[path = "../../src/guide.rs"]
 pub mod guide;
+#[path = "../../src/nearby.rs"]
+pub mod nearby;
 #[path = "../../src/notify.rs"]
 pub mod notify;
 #[path = "../../src/pages/server_plugins.rs"]

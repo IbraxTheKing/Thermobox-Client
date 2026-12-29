@@ -625,6 +625,15 @@ fn settings() -> ScrollArea {
     });
     body.add_widget(&g.build());
 
+    if crate::https::available() {
+        body.add_widget(&kit::section("HTTPS"));
+        let (card, v) = kit::block();
+        let host = VBoxLayout::with_spacing(8);
+        v.add_widget(&host);
+        crate::https::render(&host);
+        body.add_widget(&card);
+    }
+
     body.add_widget(&kit::section(&tr("Températures acceptées")));
     body.add_widget(&ui::dim(&tr("Une mesure hors de ces bornes est ignorée ; une consigne hors de ces bornes est refusée.")));
     let limits = (*a.limits.borrow()).unwrap_or(TemperatureLimits { measurement: TemperatureRange { min: -40.0, max: 85.0 }, setpoint: TemperatureRange { min: 5.0, max: 30.0 } });
