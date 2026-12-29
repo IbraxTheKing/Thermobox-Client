@@ -28,6 +28,8 @@ Même découpage et mêmes fonctionnalités que les clients Tauri
 * **Préférences**, **Mon profil**, **À propos**, guide de démarrage,
   notifications de consigne, raccourcis clavier, français / anglais.
 
+**Sur téléphone** : une version Android en bêta, sur le même code — [mobile/README.md](mobile/README.md).
+
 ## Lancer
 
 ```sh

@@ -1,0 +1,107 @@
+name: Android app (beta)
+
+# The phone app in native widgets (mobile/): an APK for arm64 phones, Android 11 or later. Beside
+# the official app (Thermobox-Ng-Client): another application id, both can be installed.
+#
+# When: a change of the code (the APK is kept two weeks in the run), by hand, or called by
+# desktop.yml with a tag (the APK is added to the release).
+#
+# Signature: the secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and
+# ANDROID_KEY_PASSWORD. Without them the APK is signed with the debug key of the runner: it
+# installs, but the next one cannot replace it (uninstall first).
+#   keytool -genkeypair -v -keystore thermobox.jks -alias thermobox -keyalg RSA -keysize 4096 -validity 10000
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: false
+  workflow_dispatch:
+  push:
+    branches: [main, dev]
+    paths: ['mobile/**', 'src/**', 'Cargo.*', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['mobile/**', 'src/**', 'Cargo.*', '.github/workflows/android.yml']
+
+permissions:
+  contents: write          # add the APK to the release
+
+jobs:
+  apk:
+    name: APK (arm64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      TAG: ${{ inputs.tag }}
+      CARGO_NET_GIT_FETCH_WITH_CLI: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+
+      - name: Access to NativeUI
+        env:
+          TOKEN: ${{ secrets.NATIVEUI_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            git config --global url."https://x-access-token:${TOKEN}@github.com/IbraxTheKing/nativeui".insteadOf "https://github.com/IbraxTheKing/nativeui"
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+
+      - name: Android SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "platforms;android-35" >/dev/null
+
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::notice::No ANDROID_KEYSTORE_BASE64 secret: signed with a debug key."
+            exit 0
+          fi
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/key.jks"
+          echo "ANDROID_KEYSTORE=$RUNNER_TEMP/key.jks" >> "$GITHUB_ENV"
+
+      - name: APK
+        working-directory: mobile/android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          version="${TAG#v}"; version="${version:-0.0.0-dev.$GITHUB_RUN_NUMBER}"
+          export THERMOBOX_VERSION="$version"
+          gradle --no-daemon assembleRelease -PversionCode="$GITHUB_RUN_NUMBER"
+          mkdir -p "$GITHUB_WORKSPACE/deliverables"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/deliverables/ThermoBox-$version-android-arm64-beta.apk"
+          cd "$GITHUB_WORKSPACE/deliverables"
+          {
+            echo "### ThermoBox for Android (beta)"
+            echo "APK: $(du -h *.apk | cut -f1); native library, unpacked: $(unzip -l *.apk | awk '/libthermobox_mobile.so/{printf "%.1f MB", $1/1048576}')"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: deliverables/
+          retention-days: 14
+
+      - name: Add to the release
+        if: inputs.tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" deliverables/* --clobber

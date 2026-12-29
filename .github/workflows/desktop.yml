@@ -269,6 +269,14 @@ jobs:
 
   # latest.json of the release: for each system, its file, SHA-256 and signature. Written as soon
   # as each system is built would race between the jobs: once here, after all of them.
+  # The phone app, added to the same release (built on its own by android.yml otherwise)
+  android:
+    if: inputs.tag || github.event_name == 'release' && !contains(github.event.release.tag_name, 'nightly')
+    uses: ./.github/workflows/android.yml
+    with:
+      tag: ${{ inputs.tag || github.event.release.tag_name }}
+    secrets: inherit
+
   manifest:
     name: Update manifest
     needs: desktop

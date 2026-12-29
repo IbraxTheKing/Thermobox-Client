@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use nativeui::prelude::*;
 
-use crate::app::{any, app, Any};
+use crate::app::app;
 use crate::i18n::{tr, tr1};
 use crate::store;
 
@@ -15,6 +15,20 @@ use crate::store;
 pub struct PageRoot {
     pub scroll: ScrollArea,
     pub body: VBoxLayout,
+}
+
+/// Un widget dont on ne connaît que l'identifiant.
+#[derive(Clone, Copy)]
+pub struct Any(pub WidgetId);
+
+impl Widget for Any {
+    fn widget_id(&self) -> WidgetId {
+        self.0
+    }
+}
+
+pub fn any(w: &impl Widget) -> Any {
+    Any(w.widget_id())
 }
 
 /// Racine d'une page sans vue `.nuiv` (classes `page` / `page-body` du

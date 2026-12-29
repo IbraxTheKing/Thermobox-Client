@@ -8,6 +8,7 @@
 
 mod api;
 mod app;
+mod audit;
 mod chart;
 mod colors;
 mod format;
@@ -22,6 +23,7 @@ mod theme;
 mod ui;
 mod update;
 mod views;
+mod work;
 
 use nativeui::prelude::*;
 

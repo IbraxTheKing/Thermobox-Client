@@ -40,3 +40,14 @@ winresource = "0.1"
 lto = "thin"
 codegen-units = 4
 strip = true
+
+# L'application de téléphone (Android), sur le même code : mobile/README.md
+[workspace]
+members = ["mobile"]
+
+# Application de téléphone : la plus petite possible
+[profile.mobile]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
