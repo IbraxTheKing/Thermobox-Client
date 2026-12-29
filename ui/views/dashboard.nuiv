@@ -28,6 +28,7 @@
       <Slot id="scale"/>
       <Slot id="devices"/>
       <VBox id="content" class="sections"/>
+      <Slot id="more"/>
       <Spacer/>
     </VBox>
   </VBox>

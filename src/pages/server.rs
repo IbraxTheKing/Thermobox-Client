@@ -13,6 +13,7 @@ use crate::api::models::{
     ServerMetrics, Settings, TemperatureLimits, UpdatesState,
 };
 use crate::api;
+use crate::app::OrToast;
 use crate::app::{app, call, request, Any, Page};
 use crate::chart;
 use crate::format;
@@ -88,8 +89,8 @@ pub fn build() {
         p.render();
     });
     me.metrics_timer.timeout().connect(|_| {
-        // Fenêtre réduite : pas de mesures toutes les 3 s pour rien.
-        if app().win.is_shown() {
+        // Fenêtre en arrière-plan : une mesure toutes les 30 s suffit.
+        if app().due(10) {
             page().poll_metrics();
         }
     });
@@ -195,7 +196,7 @@ impl Server {
         let lrow = HBoxLayout::with_spacing(10);
         let logo = ImageView::new();
         logo.set_minimum_size(48, 48);
-        logo.set_max_width(48);
+        logo.set_maximum_width(48);
         let lv = logo.clone();
         ui::server_logo(&base, 48, move |img| lv.set_rgba(img.0, img.1, img.2.clone()));
         lrow.add_widget(&logo);
@@ -639,7 +640,7 @@ fn change_logo() {
             _ => "image/jpeg",
         };
         call(move |a| a.send_bytes::<ServerInfo>("PUT", "/server/logo", &[], &bytes, ct), logo_changed);
-    });
+    }).or_toast();
 }
 
 // ── Mises à jour ────────────────────────────────────────────────────────

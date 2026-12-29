@@ -32,7 +32,7 @@ pub fn page_root(max_width: i32) -> PageRoot {
     outer.add_widget(&body);
     if max_width > 0 {
         body.set_class("narrow", true);
-        body.set_max_width(max_width);
+        body.set_maximum_width(max_width);
     }
     scroll.set_widget(&outer);
     PageRoot { scroll, body }
@@ -210,7 +210,7 @@ pub fn prompt(title: &str, field_title: &str, initial: &str, ok: &str, on_ok: im
     let dd = d.clone();
     d.rejected().connect(move |_| dd.close());
     d.show();
-    e.grab_focus();
+    e.set_focus();
 }
 
 /// Certificat inconnu (serveur auto-signé) : lui faire confiance en

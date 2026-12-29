@@ -13,6 +13,7 @@ use crate::api::models::{
     Access, Group, GroupRequest, ImportCheck, ImportOptions, ImportResult, ImportSession, Node, ProvisionalPassword, RoomKind,
     SetpointSending, User, UserChanges, UserRole,
 };
+use crate::app::OrToast;
 use crate::app::{app, call, request, Any, Page};
 use crate::colors::RoomState;
 use crate::format;
@@ -72,7 +73,6 @@ fn page() -> Rc<Management> {
 pub fn build() {
     let view = crate::views::view(nativeui::include_ui!("ui/views/management.nuiv"));
     let root: ScrollArea = view.get("root");
-    let title: Label = view.get("title");
     let actions: HBoxLayout = view.get("actions");
     let tabs: SegmentedControl = view.get("tabs");
     let body: VBoxLayout = view.get("body");
@@ -1311,7 +1311,7 @@ fn group_dialog(edit: Option<Group>, preset_members: Vec<i64>) {
         );
     });
     d.show();
-    focus.grab_focus();
+    focus.set_focus();
 }
 
 fn user_dialog(edit: Option<User>) {
@@ -1399,7 +1399,7 @@ fn user_dialog(edit: Option<User>) {
         );
     });
     d.show();
-    focus.grab_focus();
+    focus.set_focus();
 }
 
 /// Mot de passe provisoire : affiché une seule fois, à transmettre.
@@ -1455,7 +1455,7 @@ fn handover(list: Vec<(String, String, Option<String>)>) {
     let dd = d.clone();
     d.response().connect(move |r| match r.as_str() {
         "copy" => {
-            app().app.set_clipboard_text(&text);
+            app().app.set_clipboard_text(&text).or_toast();
             app().toast(&tr("Copié"), Tone::Success);
         }
         "csv" => {
@@ -1466,7 +1466,7 @@ fn handover(list: Vec<(String, String, Option<String>)>) {
                     let _ = std::fs::write(&p, format!("\u{feff}{csv}"));
                     app().toast(&tr("Fichier enregistré"), Tone::Success);
                 }
-            });
+            }).or_toast();
         }
         _ => {
             dd.close();
@@ -1501,7 +1501,7 @@ fn import_dialog() {
                 import_mapping,
             );
         },
-    );
+    ).or_toast();
 }
 
 fn import_mapping(s: ImportSession) {

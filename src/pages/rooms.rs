@@ -113,7 +113,7 @@ pub fn build() {
         let p = page();
         if let Some(i) = id {
             p.selected.set(Some(*i as i64));
-            p.tree.select(None);
+            p.tree.set_selected(None);
         }
     });
     me.loose.item_activated().connect(|id| app().open_room(*id as i64));
@@ -242,7 +242,7 @@ impl Rooms {
                 self.tree.set_items(items);
             }
             if let Some(sel) = self.selected.get() {
-                self.tree.select(Some(sel as u64));
+                self.tree.set_selected(Some(sel as u64));
             }
         }
         self.render_detail();
