@@ -198,8 +198,43 @@ pub fn syncing() -> bool {
     with(|h| h.syncing)
 }
 
-/// Lit les plugins de l'appareil (au démarrage de l'application).
+/// Préférences › Support des plugins. Désactivé (le choix de départ), rien n'est
+/// lu ni démarré : ni archive en mémoire, ni fil QuickJS, ni requête.
+pub fn enabled() -> bool {
+    let chosen = app().prefs.borrow().plugins;
+    chosen.unwrap_or_else(|| {
+        // Avant ce réglage, les plugins étaient toujours là : qui en a les garde.
+        let s = load_state();
+        !s.plugins.is_empty() || !s.accepted_servers.is_empty()
+    })
+}
+
+pub fn set_support(on: bool) {
+    let a = app();
+    a.prefs.borrow_mut().plugins = Some(on);
+    a.save_prefs();
+    if on {
+        init();
+        if a.session().is_some() {
+            start_all();
+        }
+    } else {
+        stop_all();
+        with(|h| {
+            h.installed.clear();
+            h.tx = None;
+        });
+    }
+    a.update_navigation();
+    changed();
+}
+
+/// Lit les plugins de l'appareil (au démarrage de l'application), s'ils sont
+/// activés.
 pub fn init() {
+    if !enabled() {
+        return;
+    }
     let (tx, rx) = nativeui::channel::<(String, Outgoing)>();
     rx.attach(|(id, m)| receive(&id, m));
     let state = load_state();
@@ -254,6 +289,9 @@ pub fn why_not(p: &Installed) -> Option<String> {
     if p.from_server() {
         if Some(p.source.clone()) != current_base().map(|b| server_source(&b)) {
             return Some(tr("Plugin d'un autre serveur"));
+        }
+        if !server_has_plugins() {
+            return Some(tr("PluginEngine n'est pas installé sur ce serveur"));
         }
         if !server_accepted() {
             return Some(tr(
@@ -1005,7 +1043,7 @@ pub fn set_server_accepted(on: bool) {
 /// Les parties client des plugins du serveur : téléchargées (SHA-256 vérifié)
 /// et lancées quand elles changent, retirées quand le serveur ne les a plus.
 pub fn sync_server_parts() {
-    if !server_has_plugins() {
+    if !enabled() || !server_has_plugins() {
         with(|h| h.server_parts = None);
         return;
     }
