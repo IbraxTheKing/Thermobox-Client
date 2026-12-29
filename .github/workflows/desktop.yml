@@ -277,6 +277,14 @@ jobs:
       tag: ${{ inputs.tag || github.event.release.tag_name }}
     secrets: inherit
 
+  # The same for iPhone and iPad (ios.yml), not signed
+  ios:
+    if: inputs.tag || github.event_name == 'release' && !contains(github.event.release.tag_name, 'nightly')
+    uses: ./.github/workflows/ios.yml
+    with:
+      tag: ${{ inputs.tag || github.event.release.tag_name }}
+    secrets: inherit
+
   manifest:
     name: Update manifest
     needs: desktop

@@ -9,7 +9,7 @@ use std::rc::Rc;
 use nativeui::prelude::*;
 
 use crate::api::models::RoomKind;
-use crate::app::app;
+use crate::app::{app, own, IOS};
 use crate::i18n::tr;
 use crate::model::Index;
 use crate::ui;
@@ -55,7 +55,8 @@ pub fn page(title: &str, sub: &str) -> (ScrollArea, VBoxLayout) {
 pub fn titled(title: &str, sub: &str) -> (ScrollArea, VBoxLayout, Headline) {
     let scroll = ScrollArea::new();
     let body = VBoxLayout::with_spacing(12);
-    body.set_margins(Margins { left: 16, top: 0, right: 16, bottom: 24 });
+    body.set_margins(Margins { left: 16, top: if IOS { 8 } else { 0 }, right: 16, bottom: 24 });
+    scroll.add_native_class("edge-to-edge");
     let head = Headline::new(title, sub);
     body.add_widget(&head.root);
     // Une colonne de lecture sur tablette
@@ -66,8 +67,8 @@ pub fn titled(title: &str, sub: &str) -> (ScrollArea, VBoxLayout, Headline) {
 
 /// Titre d'une section.
 pub fn section(title: &str) -> Label {
-    let l = Label::styled(title, TextStyle::Heading);
-    l.set_margins(Margins { left: 4, top: 8, right: 4, bottom: 0 });
+    let l = Label::styled(title, if IOS { TextStyle::Title } else { TextStyle::Heading });
+    l.set_margins(Margins { left: 4, top: if IOS { 14 } else { 8 }, right: 4, bottom: 0 });
     l
 }
 
@@ -75,7 +76,27 @@ pub fn action(b: &PushButton, wide: bool) {
     b.add_native_class("medium");
     if wide {
         b.set_hexpand(true);
+        if IOS {
+            b.set_minimum_size(0, 52);
+        }
     }
+}
+
+/// Marges `m`, plus ce que les barres d'iOS recouvrent en haut ou en bas : pour
+/// ce qui ne défile pas dessous.
+pub fn clear_of_bars(w: &(impl Widget + Clone + 'static), m: Margins, top: bool, bottom: bool) {
+    w.set_margins(m);
+    if !IOS {
+        return;
+    }
+    let ww = w.clone();
+    let place = move || {
+        let s = app().info.metrics().safe_area;
+        let more = |on: bool, v: f32| if on { v.ceil() as i32 } else { 0 };
+        ww.set_margins(Margins { top: m.top + more(top, s.top), bottom: m.bottom + more(bottom, s.bottom), ..m });
+    };
+    place();
+    own(w, app().info.changed().connect(move |_| place()));
 }
 
 /// Bouton principal d'un écran : 56 dp, toute la largeur.
@@ -101,6 +122,9 @@ impl Group {
     /// Une ligne faite d'un contenu quelconque.
     pub fn push(&mut self, content: &impl Widget) -> Card {
         let c = Card::new();
+        if IOS {
+            c.set_corner_radius(crate::glass::RADIUS);
+        }
         c.set_padding_margins(Margins { left: 20, top: 8, right: 16, bottom: 8 });
         let v = VBoxLayout::new();
         v.add_widget(content);
@@ -183,7 +207,8 @@ impl Group {
     }
 
     pub fn build(self) -> VBoxLayout {
-        let v = VBoxLayout::with_spacing(3);
+        // iOS : une seule carte, un trait entre les lignes
+        let v = VBoxLayout::with_spacing(if IOS { 1 } else { 3 });
         let last = self.rows.len().saturating_sub(1);
         for (i, r) in self.rows.iter().enumerate() {
             match (i == 0, i == last) {
@@ -201,6 +226,9 @@ impl Group {
 /// Bloc rond, pour un graphique ou un petit formulaire.
 pub fn block() -> (Card, VBoxLayout) {
     let c = Card::new();
+    if IOS {
+        c.set_corner_radius(crate::glass::RADIUS);
+    }
     c.set_padding_margins(Margins { left: 20, top: 20, right: 20, bottom: 20 });
     let v = VBoxLayout::with_spacing(12);
     c.set_layout(&v);
@@ -278,7 +306,7 @@ pub fn field(v: &VBoxLayout, title: &str, control: &impl Widget) {
 
 /// Barre d'actions flottante, au-dessus d'une liste.
 pub fn floating(buttons: &[PushButton]) -> Card {
-    let bar = Card::new();
+    let bar = if IOS { crate::glass::surface(32) } else { Card::new() };
     bar.set_corner_radius(32);
     bar.set_padding_margins(Margins { left: 8, top: 8, right: 8, bottom: 8 });
     let h = HBoxLayout::with_spacing(4);
@@ -287,7 +315,7 @@ pub fn floating(buttons: &[PushButton]) -> Card {
     });
     bar.set_layout(&h);
     bar.set_alignment(Align::Center, Align::End);
-    bar.set_margins(Margins { left: 0, top: 0, right: 0, bottom: 12 });
+    clear_of_bars(&bar, Margins { left: 0, top: 0, right: 0, bottom: 12 }, false, true);
     bar.set_visible(false);
     bar
 }

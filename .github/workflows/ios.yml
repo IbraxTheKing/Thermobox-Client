@@ -1,0 +1,116 @@
+name: iOS app (beta)
+
+# The phone and tablet app in native widgets (mobile/): used in the simulators of an iPhone and an
+# iPad (screenshots in the artifacts), and built for real devices. That .ipa is not signed: Apple
+# asks for the signature of a developer account, which a tool such as Sideloadly or Xcode adds.
+#
+# Xcode 26 or later: linked with an older SDK, the app would not get Liquid Glass.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: false
+  workflow_dispatch:
+  push:
+    branches: [main, dev]
+    paths: ['mobile/**', 'src/**', 'Cargo.*', '.github/workflows/ios.yml']
+  pull_request:
+    paths: ['mobile/**', 'src/**', 'Cargo.*', '.github/workflows/ios.yml']
+
+concurrency:
+  group: ios-${{ github.ref }}-${{ inputs.tag }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write          # add the .ipa to the release
+
+env:
+  CARGO_NET_GIT_FETCH_WITH_CLI: true
+
+jobs:
+  simulator:
+    name: ${{ matrix.device }}
+    if: ${{ !inputs.tag }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: iPhone 17
+            name: iphone
+          - device: iPad Air 11-inch (M4)
+            name: ipad
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: IbraxTheKing/Thermobox-Ng-Client   # its demo server
+          ref: dev
+          path: demo
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios-sim
+      - name: App
+        run: mobile/ios/assembler.sh aarch64-apple-ios-sim out
+      - name: Use the app
+        run: mobile/essais/ios.sh out/ThermoBox.app "${{ matrix.device }}" captures
+      # The same pictures, small, in the log: readable where the artifacts cannot be downloaded
+      - name: Pictures, as text
+        if: always()
+        run: |
+          for f in captures/*.png; do
+            sips -Z 1100 -s format jpeg -s formatOptions 65 "$f" --out "$f.jpg" >/dev/null
+            base64 -i "$f.jpg" | fold -w 4000 | sed "s/^/IMAGE $(basename "$f" .png) /"
+            rm "$f.jpg"
+          done
+          head -c 3000 captures/*.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-captures-${{ matrix.name }}
+          path: captures/
+          retention-days: 14
+
+  ipa:
+    name: IPA (not signed)
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios
+      - name: IPA
+        run: |
+          version="${TAG#v}"; version="${version:-0.0.0-dev.$GITHUB_RUN_NUMBER}"
+          if [ -n "$TAG" ]; then export THERMOBOX_VERSION="$version"; fi
+          mkdir -p deliverables
+          mobile/ios/assembler.sh aarch64-apple-ios Payload
+          zip -qr "deliverables/ThermoBox-$version-ios-beta-unsigned.ipa" Payload
+          echo "### ThermoBox for iOS (beta): $(du -h deliverables/*.ipa | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: deliverables/
+          retention-days: 14
+      - name: Add to the release
+        if: inputs.tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" deliverables/* --clobber

@@ -8,13 +8,13 @@ use nativeui::prelude::*;
 use nativeui_mobile::{Navigator, Screen};
 
 use crate::api::models::Point as ApiPoint;
-use crate::app::{act, app, own, request};
+use crate::app::{act, app, own, request, IOS};
 use crate::chart::{self, LineChart};
 use crate::colors::RoomState;
 use crate::i18n::{tr, tr1, tr2};
 use crate::kit::{self, Group, Headline};
 use crate::model::{summaries, Index};
-use crate::{format, look, theme, ui};
+use crate::{format, glass, look, theme, ui};
 
 /// Au-delà, les courbes ne se distinguent plus sur un téléphone.
 const MOST: usize = 6;
@@ -178,7 +178,11 @@ impl Measurements {
         for (i, (room, color, s, target)) in lines.iter().enumerate() {
             let r = HBoxLayout::with_spacing(16);
             r.set_minimum_size(0, 56);
-            r.add_widget(&swatch(i, *color));
+            if IOS {
+                r.add_widget(&glass::swatch(room, *color));
+            } else {
+                r.add_widget(&swatch(i, *color));
+            }
             let t = VBoxLayout::with_spacing(0);
             t.set_hexpand(true);
             t.set_valign(Align::Center);

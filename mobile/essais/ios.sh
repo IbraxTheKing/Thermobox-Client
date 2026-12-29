@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# The app and the demo server (demo/, a checkout of Thermobox-Ng-Client) in an iOS simulator:
+# sign-in, every tab, a room, light and dark. The simulator shares this machine's network.
+#
+#   mobile/essais/ios.sh ThermoBox.app "iPhone 17" captures
+set -euo pipefail
+app=$(cd "$(dirname "$1")" && pwd)/$(basename "$1") device=$2 out=$3
+id=fr.ibrax.thermobox.mobile base=http://localhost:8080
+mkdir -p "$out"
+root=$(cd "$(dirname "$0")/../.." && pwd)
+(cd "$root/demo" && npm install --no-save --no-package-lock --ignore-scripts --prefix mock fflate >/dev/null)
+node "$root/demo/mock/demo-server.mjs" >"$out/demo.log" 2>&1 &
+trap 'kill %1 || true' EXIT
+for _ in $(seq 1 30); do curl -sf $base/api/v2/server >/dev/null && break; sleep 1; done
+
+xcrun simctl boot "$device" || true
+xcrun simctl bootstatus "$device" -b >/dev/null
+xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 || true
+
+shot() { # name, seconds to wait, arguments of the app
+    local name=$1 wait=$2
+    shift 2
+    xcrun simctl terminate "$device" $id 2>/dev/null || true
+    xcrun simctl launch --stdout="$PWD/$out/$name.log" --stderr="$PWD/$out/$name.log" "$device" $id "$@" >/dev/null
+    sleep "$wait"
+    xcrun simctl io "$device" screenshot "$out/$name.png" >/dev/null 2>&1
+    # Still there? A panic closes it.
+    xcrun simctl spawn "$device" launchctl list | grep -q "$id" || { echo "::error::$name: the app closed"; cat "$out/$name.log"; return 1; }
+}
+
+# The language of the simulator is English: French, as the app is written.
+fr=(-AppleLanguages "(fr)" -AppleLocale fr_FR)
+xcrun simctl ui "$device" appearance light
+xcrun simctl install "$device" "$app"
+shot 1-connexion 12 "${fr[@]}" || failed=1
+
+# Signed in: the account the app would have saved.
+data=$(xcrun simctl get_app_container "$device" $id data)
+python3 - "$data" "$base" <<'PY'
+import json, pathlib, sys, urllib.request
+data, base = sys.argv[1:]
+q = urllib.request.Request(base + "/api/v2/auth/login", json.dumps({"username": "admin", "password": "admin1234"}).encode(), {"Content-Type": "application/json"})
+r = json.load(urllib.request.urlopen(q))
+key = f"{base}|{r['user']['username'].lower()}"
+d = pathlib.Path(data, "Library/Application Support/ThermoBox")
+d.mkdir(parents=True, exist_ok=True)
+acc = {"key": key, "server": base, "user": r["user"], "token": r["token"], "expiresAt": r.get("expiresAt"), "seen": 1}
+(d / "accounts.json").write_text(json.dumps({"list": [acc], "active": key}))
+q = urllib.request.Request(base + "/api/v2/hierarchy/tree", headers={"Authorization": "Bearer " + r["token"]})
+rooms = [n for n in json.load(urllib.request.urlopen(q))["nodes"] if n["kind"] == "ROOM"]
+pick = lambda photo: next((str(n["id"]) for n in rooms if bool(n.get("image")) == photo), str(rooms[0]["id"]))
+pathlib.Path("/tmp/salles").write_text(pick(True) + " " + pick(False))
+PY
+read -r photo plain </tmp/salles
+for look in light dark; do
+    xcrun simctl ui "$device" appearance $look
+    shot "2-apercu-$look" 10 "${fr[@]}" || failed=1
+    shot "3-salle-$look" 10 --room "$photo" "${fr[@]}" || failed=1
+done
+xcrun simctl ui "$device" appearance light
+shot 4-salle-sans-photo 9 --room "$plain" "${fr[@]}" || failed=1
+shot 5-mesures 9 --tab 1 "${fr[@]}" || failed=1
+shot 6-gerer 8 --tab 2 "${fr[@]}" || failed=1
+shot 7-plus 7 --tab 3 "${fr[@]}" || failed=1
+if [[ $device == iPad* ]]; then
+    # No command turns a simulator: an app that only accepts landscape does.
+    wide=$(mktemp -d)/ThermoBox.app
+    cp -R "$app" "$wide"
+    for k in "UISupportedInterfaceOrientations" "UISupportedInterfaceOrientations~ipad"; do
+        plutil -replace "$k" -json '["UIInterfaceOrientationLandscapeRight"]' "$wide/Info.plist"
+    done
+    plutil -replace UIRequiresFullScreen -bool YES "$wide/Info.plist"
+    codesign --force --sign - "$wide"
+    xcrun simctl install "$device" "$wide"
+    shot 8-apercu-paysage 10 "${fr[@]}" || failed=1
+    shot 9-salle-paysage 10 --room "$photo" "${fr[@]}" || failed=1
+fi
+exit "${failed:-0}"

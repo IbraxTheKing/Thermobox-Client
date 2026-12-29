@@ -1110,7 +1110,7 @@ dependencies = [
 [[package]]
 name = "nativeui"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?rev=6de367531b847fa5fa4fa59cf90cbc2683045fe5#6de367531b847fa5fa4fa59cf90cbc2683045fe5"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1#8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1"
 dependencies = [
  "nativeui-backend-android",
  "nativeui-backend-appkit",
@@ -1125,7 +1125,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-android"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?rev=6de367531b847fa5fa4fa59cf90cbc2683045fe5#6de367531b847fa5fa4fa59cf90cbc2683045fe5"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1#8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1"
 dependencies = [
  "jni",
  "libc",
@@ -1136,7 +1136,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-appkit"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?rev=6de367531b847fa5fa4fa59cf90cbc2683045fe5#6de367531b847fa5fa4fa59cf90cbc2683045fe5"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1#8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1"
 dependencies = [
  "block2",
  "dispatch2",
@@ -1150,7 +1150,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-gtk"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?rev=6de367531b847fa5fa4fa59cf90cbc2683045fe5#6de367531b847fa5fa4fa59cf90cbc2683045fe5"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1#8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1"
 dependencies = [
  "gtk4",
  "libadwaita",
@@ -1161,7 +1161,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-uikit"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?rev=6de367531b847fa5fa4fa59cf90cbc2683045fe5#6de367531b847fa5fa4fa59cf90cbc2683045fe5"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1#8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1"
 dependencies = [
  "block2",
  "dispatch2",
@@ -1182,7 +1182,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-winui"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?rev=6de367531b847fa5fa4fa59cf90cbc2683045fe5#6de367531b847fa5fa4fa59cf90cbc2683045fe5"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1#8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1"
 dependencies = [
  "nativeui-platform",
  "windows-collections",
@@ -1196,7 +1196,7 @@ dependencies = [
 [[package]]
 name = "nativeui-core"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?rev=6de367531b847fa5fa4fa59cf90cbc2683045fe5#6de367531b847fa5fa4fa59cf90cbc2683045fe5"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1#8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1"
 dependencies = [
  "nativeui-platform",
 ]
@@ -1204,7 +1204,7 @@ dependencies = [
 [[package]]
 name = "nativeui-editor"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?rev=6de367531b847fa5fa4fa59cf90cbc2683045fe5#6de367531b847fa5fa4fa59cf90cbc2683045fe5"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1#8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1"
 dependencies = [
  "nativeui-platform",
  "unicode-segmentation",
@@ -1214,7 +1214,7 @@ dependencies = [
 [[package]]
 name = "nativeui-mobile"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?rev=6de367531b847fa5fa4fa59cf90cbc2683045fe5#6de367531b847fa5fa4fa59cf90cbc2683045fe5"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1#8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1"
 dependencies = [
  "nativeui",
  "nativeui-backend-android",
@@ -1226,7 +1226,7 @@ dependencies = [
 [[package]]
 name = "nativeui-platform"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?rev=6de367531b847fa5fa4fa59cf90cbc2683045fe5#6de367531b847fa5fa4fa59cf90cbc2683045fe5"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1#8efe84c7d6dbb1fec46ee608f4766d0b8b572eb1"
 
 [[package]]
 name = "num-traits"

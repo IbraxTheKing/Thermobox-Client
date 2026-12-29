@@ -1,4 +1,4 @@
-//! ThermoBox pour téléphone, en composants natifs (NativeUI) : bêta, à côté
+//! ThermoBox pour téléphone et tablette, en composants natifs (NativeUI) : bêta, à côté
 //! de l'application Angular (Capacitor), qui reste l'officielle.
 //!
 //! L'API, les couleurs, les courbes, les textes et les réglages sont ceux du
@@ -49,6 +49,7 @@ mod account;
 mod alerts;
 #[path = "app.rs"]
 pub mod app;
+mod glass;
 mod kit;
 mod login;
 mod look;
