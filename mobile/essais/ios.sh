@@ -25,7 +25,7 @@ shot() { # name, seconds to wait, arguments of the app
     sleep "$wait"
     xcrun simctl io "$device" screenshot "$out/$name.png" >/dev/null 2>&1
     # Still there? A panic closes it.
-    xcrun simctl spawn "$device" launchctl list | grep -q "$id" || { echo "::error::$name: the app closed"; cat "$out/$name.log"; return 1; }
+    xcrun simctl spawn "$device" launchctl list | grep "$id" >/dev/null || { echo "::error::$name: the app closed"; cat "$out/$name.log"; return 1; }
 }
 
 # The language of the simulator is English: French, as the app is written.
@@ -58,7 +58,7 @@ for k, n in zip([1031, 180, 366, 1076, 225, 1048, 20, 1067], [n for i, n in enum
     except Exception as e:
         print("no photo", k, e, file=sys.stderr)
 pick = lambda photo: next((str(n["id"]) for n in rooms if bool(n.get("image")) == photo), str(rooms[0]["id"]))
-pathlib.Path("/tmp/salles").write_text(pick(True) + " " + pick(False))
+pathlib.Path("/tmp/salles").write_text(pick(True) + " " + pick(False) + "\n")
 PY
 read -r photo plain </tmp/salles
 for look in light dark; do

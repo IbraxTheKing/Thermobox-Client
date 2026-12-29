@@ -174,7 +174,7 @@ pub fn apply() {
     if a0 != Some(accent) {
         a.app.set_accent_color(accent);
     }
-    if t0 != Some(tint) {
+    if t0 != Some(tint) && !cfg!(target_os = "ios") {
         a.win.set_tint(tint);
     }
     if b0 != Some(blur) {

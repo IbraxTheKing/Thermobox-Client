@@ -77,6 +77,8 @@ pub fn action(b: &PushButton, wide: bool) {
     if wide {
         b.set_hexpand(true);
         if IOS {
+            // Un bouton garde sa largeur sur iOS, sauf demande.
+            b.set_halign(Align::Fill);
             b.set_minimum_size(0, 52);
         }
     }
