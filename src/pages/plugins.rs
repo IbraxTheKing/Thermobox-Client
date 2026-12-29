@@ -172,8 +172,13 @@ impl Plugins {
             ));
             return;
         }
+        let new = ui::arrivals("plugins", list.iter().map(|p| p.pkg.manifest.id.clone()));
         for p in list {
-            self.body.add_widget(&card_of(&p));
+            let card = card_of(&p);
+            self.body.add_widget(&card);
+            if new.contains(&p.pkg.manifest.id) {
+                ui::enter(&card);
+            }
         }
     }
 }

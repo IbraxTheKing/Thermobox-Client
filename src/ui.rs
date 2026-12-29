@@ -3,11 +3,12 @@
 //! natifs.
 
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use nativeui::prelude::*;
 
-use crate::app::app;
+use crate::app::{app, BACK_KEYS, FORWARD_KEYS};
 use crate::i18n::{tr, tr1};
 use crate::store;
 
@@ -50,6 +51,30 @@ pub fn page_root(max_width: i32) -> PageRoot {
     }
     scroll.set_widget(&outer);
     PageRoot { scroll, body }
+}
+
+// ── Listes refaites à chaque changement ─────────────────────────────────
+
+/// Ce qui vient d'arriver dans la liste `list`, par rapport à la dernière fois
+/// (rien la première fois) : ces lignes-là entrent avec [`enter`], les autres
+/// ne bougent pas.
+pub fn arrivals(list: &'static str, keys: impl IntoIterator<Item = String>) -> HashSet<String> {
+    thread_local! {
+        static SEEN: RefCell<HashMap<&'static str, HashSet<String>>> = RefCell::default();
+    }
+    let now: HashSet<String> = keys.into_iter().collect();
+    let before = SEEN.with(|s| s.borrow_mut().insert(list, now.clone()));
+    before.map(|b| now.difference(&b).cloned().collect()).unwrap_or_default()
+}
+
+/// Une ligne ou une carte ajoutée apparaît.
+pub fn enter(w: &impl Widget) {
+    Animation::new(w).duration(durations::NORMAL).easing(Easing::Decelerate).opacity(0.0, 1.0).translate((0.0, -8.0), (0.0, 0.0)).start();
+}
+
+/// Une ligne ou une carte supprimée s'efface, puis `then` refait la liste.
+pub fn leave(w: Any, then: impl FnOnce() + 'static) {
+    Animation::new(&w).duration(durations::FAST).easing(Easing::Accelerate).opacity(1.0, 0.0).on_finished(then).start();
 }
 
 /// Texte d'une classe du style (`dim`, `lead`, `eyebrow`…).
@@ -274,7 +299,8 @@ pub fn shortcuts_dialog() {
         (format!("{alt}1 … {alt}5"), tr("Aller à une rubrique")),
         (format!("{primary}F"), tr("Rechercher une salle")),
         (format!("{primary}R / F5"), tr("Actualiser")),
-        (format!("{alt}←"), tr("Retour")),
+        (BACK_KEYS.1.into(), tr("Page précédente")),
+        (FORWARD_KEYS.1.into(), tr("Page suivante")),
         (format!("{primary},"), tr("Préférences")),
         (format!("{primary}B"), tr("Afficher ou masquer le menu")),
         ("F1".into(), tr("Raccourcis clavier")),
