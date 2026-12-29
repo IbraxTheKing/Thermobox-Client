@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uses the app on a real Android (emulator or phone, through adb) and takes screenshots.
 
-  parcours.py SERVER OUT        (demo server: http://10.0.2.2:8080 seen from an emulator)
+  parcours.py SERVER OUT        (server as the device sees it)
 
 Fails if a screen is missing or if the app stops. Writes OUT/*.png and OUT/memoire.md.
 """
