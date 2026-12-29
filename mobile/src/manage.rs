@@ -74,7 +74,7 @@ impl Manage {
         let root = Overlay::new();
         let column = VBoxLayout::with_spacing(12);
         let top = VBoxLayout::with_spacing(8);
-        kit::clear_of_bars(&top, Margins { left: 16, top: 0, right: 16, bottom: 0 }, true, false);
+        kit::clear_of_bars(&top, Margins { left: 16, top: if crate::app::IOS { 8 } else { 0 }, right: 16, bottom: 0 }, true, false);
         let head = Headline::new(&tr("Gérer"), "");
         top.add_widget(&head.root);
         column.add_widget(&top);

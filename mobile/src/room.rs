@@ -285,11 +285,12 @@ impl RoomPage {
         };
         let send = kit::main_button(&text(value.get()));
         send.set_enabled(self.chosen.get().is_some());
-        if IOS {
-            send.set_minimum_size(0, 58);
-        }
         line.add_widget(&less);
-        line.add_widget(&send);
+        if IOS {
+            line.add_widget(&glass::send_button(&send));
+        } else {
+            line.add_widget(&send);
+        }
         line.add_widget(&plus);
         self.top.add_widget(&line);
         for (b, sign) in [(less, -1.0), (plus, 1.0)] {

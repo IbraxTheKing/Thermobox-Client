@@ -14,7 +14,7 @@ path = "src/main.rs"
 [dependencies]
 # NativeUI : la version publiée. Pour travailler sur NativeUI en
 # même temps, remplacer par `path = "../nativeui/crates/nativeui"`.
-nativeui = { git = "https://github.com/IbraxTheKing/nativeui", rev = "b6a733f3a298b36c808e80d7ebfed0f24a61028a" }
+nativeui = { git = "https://github.com/IbraxTheKing/nativeui", rev = "5d11cb4a09220e37790a6b76d9ddcfb425a51f5b" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "2.12", default-features = false, features = ["tls", "json", "gzip"] }

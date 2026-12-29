@@ -37,7 +37,7 @@ fn dim() -> Color {
 
 /// Teinte qui garde le texte lisible, quelle que soit la photo dessous.
 fn veil() -> Color {
-    if theme::dark() { Color::hex("#101613").with_alpha(158) } else { Color::hex("#FFFFFF").with_alpha(204) }
+    if theme::dark() { Color::hex("#101613").with_alpha(184) } else { Color::hex("#FFFFFF").with_alpha(204) }
 }
 
 /// Une surface de verre.
@@ -193,6 +193,7 @@ pub fn room_layout() -> RoomLayout {
         let top_inset = m.safe_area.top.ceil() as i32;
         f.set_margins(Margins { left: 16, top: top_inset + 8, right: 16, bottom });
         b.set_margins(Margins { left: 16, top: if wide { top_inset + 8 } else { 16 }, right: 16, bottom: 24 });
+        f.set_alignment(Align::Center, if wide { Align::Center } else { Align::End });
         h.set_minimum_size(if wide { (m.width * 0.42) as i32 } else { 0 }, if wide { 0 } else { HERO });
         if at_side.replace(Some(wide)) == Some(wide) {
             return;
@@ -305,6 +306,18 @@ pub fn draw_dial(w: f64, h: f64, temp: Option<f64>, setpoint: Option<f64>, state
     d
 }
 
+/// « Régler sur… » : du verre dessous, pour rester lisible sur une photo tant
+/// qu'il n'y a rien à envoyer.
+pub fn send_button(b: &PushButton) -> Card {
+    b.set_minimum_size(0, 58);
+    let c = surface(29);
+    c.set_hexpand(true);
+    let v = VBoxLayout::new();
+    v.add_widget(b);
+    c.set_layout(&v);
+    c
+}
+
 /// − et + : ronds, en verre.
 pub fn round_button(b: &PushButton) {
     b.set_style(ButtonStyle::Glass);
@@ -317,6 +330,7 @@ pub fn round_button(b: &PushButton) {
 pub fn swatch(r: &RoomSummary, color: Color) -> HBoxLayout {
     let row = HBoxLayout::with_spacing(12);
     row.set_valign(Align::Center);
+    row.set_hexpand(false);
     let bar = Canvas::new();
     bar.set_minimum_size(5, 36);
     bar.set_hexpand(false);
@@ -332,6 +346,8 @@ pub fn swatch(r: &RoomSummary, color: Color) -> HBoxLayout {
     if let Some(v) = r.room.image {
         let thumb = VBoxLayout::new();
         thumb.set_minimum_size(46, 46);
+        thumb.set_hexpand(false);
+        thumb.set_vexpand(false);
         thumb.set_valign(Align::Center);
         thumb.set_corner_radius(14);
         thumb.set_background(Some(look::state(r.state).background));

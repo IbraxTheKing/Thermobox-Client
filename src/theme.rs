@@ -111,6 +111,10 @@ pub fn accent() -> Option<Color> {
         if let Some(s) = season() {
             return Some(palette_color(s.h, s.c, dk));
         }
+        // iOS : le vert de la marque, éclairci pour rester lisible sur le verre sombre.
+        if cfg!(target_os = "ios") && dk {
+            return Some(Color::hex("#7FD6B0"));
+        }
         return Some(DEFAULT_ACCENT);
     }
     if choice == "system" || system {
