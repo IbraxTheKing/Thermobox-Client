@@ -26,7 +26,11 @@ pub fn tab() -> Navigator {
         Screen::new(tr("Bâtiments, étages et salles"), &root).on_appear(move || list.set_current_row(None))
     });
     let n = nav.clone();
-    nav.register("element", move |id| Screen::new(tr("Modifier"), &element(&n, id.parse().ok())));
+    nav.register("element", move |id| {
+        let id = id.parse().ok();
+        let name = app().tree().and_then(|t| t.nodes.iter().find(|x| Some(x.id) == id).map(Node::name));
+        Screen::new(name.unwrap_or_else(|| tr("Modifier")), &element(&n, id))
+    });
     let n = nav.clone();
     nav.register("new", move |_| Screen::new(tr("Ajouter"), &element(&n, None)));
     // Les comptes sont relus chaque fois que la liste revient à l'écran.
@@ -37,7 +41,7 @@ pub fn tab() -> Navigator {
         Screen::new(tr("Utilisateurs"), &u.root).on_appear(move || v.load())
     });
     let n = nav.clone();
-    nav.register("user", move |id| Screen::new(tr("Utilisateur"), &user(&n, id.parse().ok())));
+    nav.register("user", move |id| Screen::new(if id == "new" { tr("Ajouter un utilisateur") } else { tr("Utilisateur") }, &user(&n, id.parse().ok())));
     let _ = nav.push("manage");
     nav
 }
@@ -50,7 +54,7 @@ fn open(nav: &Navigator, route: &str) -> Option<Box<dyn Fn()>> {
 }
 
 fn home(nav: &Navigator) -> ScrollArea {
-    let (root, body) = page(&tr("Gérer"), "");
+    let (root, body) = page("");
     let (card, v) = ui::panel("");
     v.add_widget(&row(StandardIcon::Building, &tr("Bâtiments, étages et salles"), &tr("Ajouter, renommer, déplacer, supprimer"), open(nav, "elements")));
     v.add_widget(&Separator::new());
@@ -59,27 +63,26 @@ fn home(nav: &Navigator) -> ScrollArea {
     root
 }
 
-/// Une liste du système (elle ne crée que les lignes visibles) sous un titre
-/// et un bouton.
-fn list_page(title: &str, add: &str, on_add: impl Fn() + 'static) -> (VBoxLayout, ListWidget) {
-    let root = VBoxLayout::with_spacing(12);
-    root.set_margins(Margins { left: 16, top: 14, right: 16, bottom: 0 });
-    let t = Label::styled(title, TextStyle::LargeTitle);
-    t.set_word_wrap(true);
-    root.add_widget(&t);
-    let b = ui::button(StandardIcon::Add, add, ButtonStyle::Tonal);
+/// Une liste du système (elle ne crée que les lignes visibles) et le bouton
+/// flottant qui y ajoute.
+fn list_page(title: &str, add: &str, on_add: impl Fn() + 'static) -> (Overlay, ListWidget) {
+    let list = ListWidget::new();
+    list.set_accessible_name(title);
+    let root = Overlay::new();
+    root.add_widget(&list);
+    let b = ui::icon_button(StandardIcon::Add, add);
+    b.set_style(ButtonStyle::Accent);
+    b.add_native_class("fab");
+    b.set_alignment(Align::End, Align::End);
+    b.set_margins(Margins { left: 0, top: 0, right: 16, bottom: 16 });
     b.clicked().connect(move |_| on_add());
     root.add_widget(&b);
-    let list = ListWidget::new();
-    list.set_vexpand(true);
-    list.set_accessible_name(title);
-    root.add_widget(&list);
     (root, list)
 }
 
 // ── Bâtiments, étages, salles ───────────────────────────────────────────
 
-fn elements(nav: &Navigator) -> (VBoxLayout, ListWidget) {
+fn elements(nav: &Navigator) -> (Overlay, ListWidget) {
     let n = nav.clone();
     let (root, list) = list_page(&tr("Bâtiments, étages et salles"), &tr("Ajouter"), move || {
         let _ = n.push("new");
@@ -121,7 +124,7 @@ fn element(nav: &Navigator, id: Option<i64>) -> ScrollArea {
     let tree = app().tree().unwrap_or_default();
     let ix = Index::new(&tree);
     let node = id.and_then(|i| ix.get(i)).cloned();
-    let (root, body) = page(&node.as_ref().map(Node::name).unwrap_or_else(|| tr("Ajouter")), &node.as_ref().map(|n| n.kind.label()).unwrap_or_default());
+    let (root, body) = page(&node.as_ref().map(|n| n.kind.label()).unwrap_or_default());
     let (card, v) = ui::panel("");
     let kinds = [RoomKind::Building, RoomKind::Floor, RoomKind::Room];
     let kind = ComboBox::new(&kinds.map(|k| k.label()).iter().map(String::as_str).collect::<Vec<_>>());
@@ -203,7 +206,7 @@ fn element(nav: &Navigator, id: Option<i64>) -> ScrollArea {
 // ── Utilisateurs ────────────────────────────────────────────────────────
 
 struct Users {
-    root: VBoxLayout,
+    root: Overlay,
     list: ListWidget,
     ids: Rc<RefCell<Vec<i64>>>,
 }
@@ -247,7 +250,7 @@ impl Users {
 }
 
 fn user(nav: &Navigator, id: Option<i64>) -> ScrollArea {
-    let (root, body) = page(&if id.is_some() { tr("Utilisateur") } else { tr("Ajouter un utilisateur") }, "");
+    let (root, body) = page("");
     match id {
         None => form(nav, &body, None),
         Some(id) => {

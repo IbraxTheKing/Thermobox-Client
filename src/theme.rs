@@ -95,18 +95,22 @@ pub fn dark() -> bool {
     }
 }
 
+/// Vrai : les couleurs du système par défaut, au lieu du vert de ThermoBox
+/// (Android 12 et plus récent, où l'utilisateur choisit les siennes).
+pub static SYSTEM_COLORS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Couleur d'accent effective (`None` : celle du système).
 pub fn accent() -> Option<Color> {
     let a = app();
     let choice = a.prefs.borrow().accent.clone();
     let dk = dark();
-    if choice == "default" {
+    if choice == "default" && !SYSTEM_COLORS.load(std::sync::atomic::Ordering::Relaxed) {
         if let Some(s) = season() {
             return Some(palette_color(s.h, s.c, dk));
         }
         return Some(DEFAULT_ACCENT);
     }
-    if choice == "system" {
+    if choice == "system" || SYSTEM_COLORS.load(std::sync::atomic::Ordering::Relaxed) {
         return None;
     }
     if let Some(p) = PALETTES.iter().find(|p| p.id == choice) {
@@ -125,7 +129,8 @@ pub fn accent_shown() -> Color {
 
 /// Teinte légère du fond de fenêtre, dérivée de l'accent.
 pub fn tint() -> Option<Color> {
-    if !app().prefs.borrow().tint {
+    // Le fond de Material porte déjà la teinte.
+    if cfg!(target_os = "android") || !app().prefs.borrow().tint {
         return None;
     }
     let (_, c, h) = to_oklch(accent_shown());

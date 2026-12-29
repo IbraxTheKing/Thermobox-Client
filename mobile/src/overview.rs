@@ -22,7 +22,11 @@ const FIRST: usize = 60;
 pub fn tab() -> Navigator {
     let nav = Navigator::new();
     let n = nav.clone();
-    nav.register("overview", move |_| Screen::new(tr("Aperçu"), &Overview::build(&n)));
+    nav.register("overview", move |_| {
+        let a = app();
+        let name = a.session().map(|s| a.server_label(&s.api.base)).unwrap_or_else(|| tr("Aperçu"));
+        Screen::new(name, &Overview::build(&n))
+    });
     crate::room::register(&nav);
     let _ = nav.push("overview");
     if let Some(r) = std::env::args().skip_while(|a| a != "--room").nth(1) {
@@ -47,8 +51,7 @@ struct Overview {
 impl Overview {
     fn build(nav: &Navigator) -> ScrollArea {
         let a = app();
-        let name = a.session().map(|s| a.server_label(&s.api.base)).unwrap_or_default();
-        let (root, body) = page(&name, "");
+        let (root, body) = page("");
         let state = ui::dim(&tr("Chargement…"));
         body.add_widget(&state);
         let search = LineEdit::search();
@@ -140,7 +143,7 @@ impl Overview {
             if left == 0 {
                 break;
             }
-            self.list.add_widget(&Label::styled(&name, TextStyle::Heading));
+            self.list.add_widget(&Label::styled(&name, TextStyle::Title));
             let flow = FlowLayout::new();
             flow.set_spacing(10);
             flow.set_item_width(tile_width());
@@ -169,6 +172,7 @@ impl Overview {
         c.set_minimum_size(tile_width(), 112);
         c.set_hexpand(true);
         c.set_vexpand(true);
+        c.set_corner_radius(12);
         let id = r.room.id;
         c.set_accessible_name(&format!("{}, {}", r.room.name(), format::with_symbol(r.room.temperature)));
         let data = Rc::new(RefCell::new(r));
@@ -226,7 +230,7 @@ fn draw(r: &RoomSummary, w: f64, h: f64) -> Drawing {
         (tint_soft(col, base, dark), if dark { Color::hex("#eef2f0") } else { Color::hex("#1b1b1b") }, tint_strong(col, dark))
     };
     let mut d = Drawing::new();
-    d.fill(Path::rounded_rect(Rect::new(0.0, 0.0, w, h), 14.0), bg);
+    d.fill(Path::rounded_rect(Rect::new(0.0, 0.0, w, h), 12.0), bg);
     d.push_clip(Rect::new(0.0, 0.0, w - 10.0, h));
     d.text_weighted(14.0, 13.0, r.room.name(), 14.0, FontWeight::Semibold, ink, TextAlign::Start, TextBaseline::Top);
     d.text(14.0, 34.0, format!("{}°", format::t(r.room.temperature)), 34.0, ink, TextAlign::Start, TextBaseline::Top);

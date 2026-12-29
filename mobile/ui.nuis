@@ -1,0 +1,27 @@
+// Styles des écrans de téléphone : ce que ../src/ui.rs nomme. Les couleurs,
+// les cartes et les tailles de texte viennent de Material 3 (NativeUI, Android).
+
+Label.dim { text-style: body; tone: dim; wrap: true; }
+Label.lead { text-style: heading; wrap: true; }
+Card.panel { padding: 16; }
+Card.panel > VBox { spacing: 12; }
+Label.panel-title { text-style: heading; }
+
+HBox.list-row { spacing: 16; }
+HBox.list-row > Icon { tone: dim; icon-size: 24; v-align: center; }
+HBox.list-row > VBox { spacing: 0; h-expand: true; v-align: center; }
+HBox.list-row Label.row-title { text-style: heading; }
+HBox.list-row > Badge { v-align: center; }
+
+VBox.field { spacing: 4; }
+Label.field-title { text-style: strong; }
+HBox.actions { spacing: 8; }
+HBox.setting-row { spacing: 16; }
+HBox.setting-row > VBox { spacing: 0; h-expand: true; }
+
+VBox.empty-state { spacing: 8; padding: 40 16; align: center; }
+VBox.empty-state > Icon { icon-size: 48; tone: dim; align: center; }
+VBox.empty-state > Label { align: center; }
+Label.empty-title { text-style: title; }
+HBox.loading { spacing: 12; padding: 24 8; align: center; }
+Label.field-error { text-style: caption; tone: error; visible: false; wrap: true; }

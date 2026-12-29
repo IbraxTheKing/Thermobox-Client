@@ -1100,7 +1100,7 @@ dependencies = [
 [[package]]
 name = "nativeui"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?tag=1.0.0-rc.1#de3ce20e83335aada4420e10bd674ef1c9e84e90"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8558dbd6b975206db642274842af8ffe2e946bb3#8558dbd6b975206db642274842af8ffe2e946bb3"
 dependencies = [
  "nativeui-backend-android",
  "nativeui-backend-appkit",
@@ -1115,7 +1115,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-android"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?tag=1.0.0-rc.1#de3ce20e83335aada4420e10bd674ef1c9e84e90"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8558dbd6b975206db642274842af8ffe2e946bb3#8558dbd6b975206db642274842af8ffe2e946bb3"
 dependencies = [
  "jni",
  "libc",
@@ -1126,7 +1126,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-appkit"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?tag=1.0.0-rc.1#de3ce20e83335aada4420e10bd674ef1c9e84e90"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8558dbd6b975206db642274842af8ffe2e946bb3#8558dbd6b975206db642274842af8ffe2e946bb3"
 dependencies = [
  "block2",
  "dispatch2",
@@ -1140,7 +1140,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-gtk"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?tag=1.0.0-rc.1#de3ce20e83335aada4420e10bd674ef1c9e84e90"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8558dbd6b975206db642274842af8ffe2e946bb3#8558dbd6b975206db642274842af8ffe2e946bb3"
 dependencies = [
  "gtk4",
  "libadwaita",
@@ -1151,7 +1151,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-uikit"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?tag=1.0.0-rc.1#de3ce20e83335aada4420e10bd674ef1c9e84e90"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8558dbd6b975206db642274842af8ffe2e946bb3#8558dbd6b975206db642274842af8ffe2e946bb3"
 dependencies = [
  "block2",
  "dispatch2",
@@ -1172,7 +1172,7 @@ dependencies = [
 [[package]]
 name = "nativeui-backend-winui"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?tag=1.0.0-rc.1#de3ce20e83335aada4420e10bd674ef1c9e84e90"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8558dbd6b975206db642274842af8ffe2e946bb3#8558dbd6b975206db642274842af8ffe2e946bb3"
 dependencies = [
  "nativeui-platform",
  "windows-collections",
@@ -1186,7 +1186,7 @@ dependencies = [
 [[package]]
 name = "nativeui-core"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?tag=1.0.0-rc.1#de3ce20e83335aada4420e10bd674ef1c9e84e90"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8558dbd6b975206db642274842af8ffe2e946bb3#8558dbd6b975206db642274842af8ffe2e946bb3"
 dependencies = [
  "nativeui-platform",
 ]
@@ -1194,7 +1194,7 @@ dependencies = [
 [[package]]
 name = "nativeui-editor"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?tag=1.0.0-rc.1#de3ce20e83335aada4420e10bd674ef1c9e84e90"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8558dbd6b975206db642274842af8ffe2e946bb3#8558dbd6b975206db642274842af8ffe2e946bb3"
 dependencies = [
  "nativeui-platform",
  "unicode-segmentation",
@@ -1204,7 +1204,7 @@ dependencies = [
 [[package]]
 name = "nativeui-mobile"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?tag=1.0.0-rc.1#de3ce20e83335aada4420e10bd674ef1c9e84e90"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8558dbd6b975206db642274842af8ffe2e946bb3#8558dbd6b975206db642274842af8ffe2e946bb3"
 dependencies = [
  "nativeui",
  "nativeui-backend-android",
@@ -1216,7 +1216,7 @@ dependencies = [
 [[package]]
 name = "nativeui-platform"
 version = "1.0.0-rc.1"
-source = "git+https://github.com/IbraxTheKing/nativeui?tag=1.0.0-rc.1#de3ce20e83335aada4420e10bd674ef1c9e84e90"
+source = "git+https://github.com/IbraxTheKing/nativeui?rev=8558dbd6b975206db642274842af8ffe2e946bb3#8558dbd6b975206db642274842af8ffe2e946bb3"
 
 [[package]]
 name = "num-traits"
@@ -2380,7 +2380,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]

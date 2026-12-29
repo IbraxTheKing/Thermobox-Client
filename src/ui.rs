@@ -159,6 +159,7 @@ pub fn icon_button(icon: StandardIcon, tip: &str) -> PushButton {
     let b = PushButton::with_icon(icon, "");
     b.set_style(ButtonStyle::Flat);
     b.set_tool_tip(tip);
+    b.set_accessible_name(tip);
     b
 }
 

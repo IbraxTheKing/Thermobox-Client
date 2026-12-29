@@ -12,21 +12,20 @@ use crate::app::{app, call, own, request};
 use crate::chart::{self, LineChart};
 use crate::colors::RoomState;
 use crate::i18n::{tr, tr1, tr2};
-use crate::{format, row, titled, theme, ui};
+use crate::{format, page, row, theme, ui};
 
 pub fn register(nav: &Navigator) {
     let n = nav.clone();
     nav.register("room", move |id| {
         let id = id.parse().unwrap_or(0);
         let name = app().tree().and_then(|t| t.nodes.iter().find(|n| n.id == id).map(|n| n.name())).unwrap_or_default();
-        Screen::new(&name, &RoomPage::build(&n, id, &name))
+        Screen::new(&name, &RoomPage::build(&n, id))
     });
 }
 
 struct RoomPage {
     nav: Navigator,
     id: i64,
-    title: Label,
     top: VBoxLayout,
     inside: VBoxLayout,
     chart: LineChart,
@@ -39,9 +38,9 @@ struct RoomPage {
 const DAYS: [i64; 3] = [1, 7, 30];
 
 impl RoomPage {
-    fn build(nav: &Navigator, id: i64, name: &str) -> ScrollArea {
+    fn build(nav: &Navigator, id: i64) -> ScrollArea {
         let path = app().tree().map(|t| crate::model::Index::new(&t).path_text(id)).unwrap_or_default();
-        let (root, body, title) = titled(name, &path);
+        let (root, body) = page(&path);
         let top = VBoxLayout::with_spacing(14);
         top.add_widget(&ui::loading(&tr("Chargement…")));
         body.add_widget(&top);
@@ -55,7 +54,7 @@ impl RoomPage {
         body.add_widget(&card);
         let inside = VBoxLayout::with_spacing(14);
         body.add_widget(&inside);
-        let me = Rc::new(RoomPage { nav: nav.clone(), id, title, top, inside, chart, days: Cell::new(1), chosen: Cell::new(None), detail: RefCell::default() });
+        let me = Rc::new(RoomPage { nav: nav.clone(), id, top, inside, chart, days: Cell::new(1), chosen: Cell::new(None), detail: RefCell::default() });
         let m = me.clone();
         seg.current_index_changed().connect(move |i| {
             m.days.set(DAYS[i.unwrap_or(0)]);
@@ -90,7 +89,6 @@ impl RoomPage {
     fn render(self: &Rc<Self>) {
         let Some(d) = self.detail.borrow().clone() else { return };
         let e = &d.element;
-        self.title.set_text(e.name());
         self.top.clear();
         let (card, v) = ui::panel("");
         let line = HBoxLayout::with_spacing(10);

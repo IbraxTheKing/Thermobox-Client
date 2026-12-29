@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use nativeui::prelude::*;
 use nativeui::{Connection, LifecycleEvent};
-use nativeui_mobile::{AdaptiveTabs, SafeArea, ScreenInfo};
+use nativeui_mobile::{AdaptiveTabs, Navigator, SafeArea, ScreenInfo};
 
 use crate::api::models::{Node, ServerInfo, Settings, TemperatureLimits, Tree, User, UserRole};
 use crate::api::{self, Api, ApiError, ApiResult};
@@ -110,7 +110,10 @@ impl OrToast for nativeui::PlatformResult<()> {
 impl App {
     pub fn start(application: Application, prefs: Preferences) {
         let win = MainWindow::new();
-        win.set_window_title("ThermoBox");
+        // Sous Android, une fenêtre sans titre n'a pas de barre du haut.
+        if !cfg!(target_os = "android") {
+            win.set_window_title("ThermoBox");
+        }
         win.resize(400, 820);
         let info = ScreenInfo::of(&win);
         let host = VBoxLayout::new();
@@ -231,6 +234,7 @@ impl App {
         w.set_vexpand(true);
         self.host.add_widget(w);
         self.win.set_back_enabled(false);
+        self.win.set_page_title("");
     }
 
     pub fn show_login(&self) {
@@ -333,17 +337,38 @@ impl App {
     fn enter(&self) {
         let Some(s) = self.session() else { return };
         let tabs = AdaptiveTabs::new(&self.info);
-        tabs.add_navigator(&tr("Aperçu"), StandardIcon::Home, &crate::overview::tab());
-        tabs.add_navigator(&tr("Mesures"), StandardIcon::Chart, &crate::measurements::tab());
+        let mut navs: Vec<Navigator> = Vec::new();
+        let mut tab = |title: &str, icon, nav: Navigator| {
+            tabs.add_navigator(title, icon, &nav);
+            navs.push(nav);
+        };
+        tab(&tr("Aperçu"), StandardIcon::Home, crate::overview::tab());
+        tab(&tr("Mesures"), StandardIcon::Chart, crate::measurements::tab());
         if s.manager() {
-            tabs.add_navigator(&tr("Gérer"), StandardIcon::Sliders, &crate::manage::tab());
+            tab(&tr("Gérer"), StandardIcon::Sliders, crate::manage::tab());
         }
         if s.admin() {
-            tabs.add_navigator(&tr("Serveur"), StandardIcon::Server, &crate::server::tab());
+            tab(&tr("Serveur"), StandardIcon::Server, crate::server::tab());
         }
-        tabs.add_navigator(&tr("Compte"), StandardIcon::User, &crate::account::tab());
+        tab(&tr("Compte"), StandardIcon::User, crate::account::tab());
         self.show(&tabs);
         tabs.handle_back(&self.win);
+        // La barre du haut porte le titre de l'écran affiché.
+        let title = {
+            let (t, navs) = (tabs.clone(), navs.clone());
+            Rc::new(move || {
+                if let Some(n) = t.current().and_then(|i| navs.get(i)) {
+                    app().win.set_page_title(&n.title());
+                }
+            })
+        };
+        title();
+        let f = title.clone();
+        tabs.changed().connect(move |_| f());
+        for n in &navs {
+            let f = title.clone();
+            n.changed().connect(move |_| f());
+        }
         // Aperçu sur ordinateur : --tab 2 ouvre un onglet
         if let Some(i) = std::env::args().skip_while(|a| a != "--tab").nth(1).and_then(|x| x.parse().ok()) {
             tabs.set_current(i);
