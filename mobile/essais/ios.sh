@@ -41,10 +41,11 @@ import json, pathlib, sys, urllib.request
 data, base = sys.argv[1:]
 q = urllib.request.Request(base + "/api/v2/auth/login", json.dumps({"username": "admin", "password": "admin1234"}).encode(), {"Content-Type": "application/json"})
 r = json.load(urllib.request.urlopen(q))
-key = f"{base}|{r['user']['username'].lower()}"
+server = base + "/api"
+key = f"{server}|{r['user']['username'].lower()}"
 d = pathlib.Path(data, "Library/Application Support/ThermoBox")
 d.mkdir(parents=True, exist_ok=True)
-acc = {"key": key, "server": base, "user": r["user"], "token": r["token"], "expiresAt": r.get("expiresAt"), "seen": 1}
+acc = {"key": key, "server": server, "user": r["user"], "token": r["token"], "expiresAt": r.get("expiresAt"), "seen": 1}
 (d / "accounts.json").write_text(json.dumps({"list": [acc], "active": key}))
 q = urllib.request.Request(base + "/api/v2/hierarchy/tree", headers={"Authorization": "Bearer " + r["token"]})
 rooms = [n for n in json.load(urllib.request.urlopen(q))["nodes"] if n["kind"] == "ROOM"]
