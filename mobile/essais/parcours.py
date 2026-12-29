@@ -45,7 +45,7 @@ def find(*texts, exact=True):
                 return n
 
 
-def wait(*texts, exact=True, seconds=40):
+def wait(*texts, exact=True, seconds=25):
     end = time.time() + seconds
     while time.time() < end:
         n = find(*texts, exact=exact)
@@ -112,6 +112,7 @@ memory(APP, 'NativeUI, overview')
 tap('Salle 101', exact=False)
 step('04-salle')
 tap('Plus', 'More', 'Increase')
+tap('Set', 'Régler', 'Apply')
 shot('05-consigne')
 sh('input swipe 500 1500 500 500 300')
 step('06-salle-bas')
@@ -122,6 +123,13 @@ time.sleep(3)
 step('08-mesures')
 tap('Manage', 'Gérer')
 step('09-gerer')
+tap('Buildings, floors and rooms', 'Bâtiments, étages et salles')
+step('09b-arbre')
+tap('Add', 'Ajouter')
+step('09c-ajouter')
+sh('input keyevent 4; input keyevent 4')
+time.sleep(1)
+sh('input keyevent 4')
 tap('Users', 'Utilisateurs')
 step('10-utilisateurs')
 sh('input keyevent 4')

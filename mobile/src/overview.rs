@@ -172,6 +172,7 @@ impl Overview {
         c.set_minimum_size(tile_width(), 112);
         c.set_hexpand(true);
         c.set_vexpand(true);
+        c.set_corner_radius(12);
         let id = r.room.id;
         c.set_accessible_name(&format!("{}, {}", r.room.name(), format::with_symbol(r.room.temperature)));
         let data = Rc::new(RefCell::new(r));
