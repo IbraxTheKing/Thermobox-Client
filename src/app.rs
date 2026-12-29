@@ -19,16 +19,6 @@ pub use crate::work::spawn;
 use crate::store::{self, Account, Accounts, Preferences};
 use crate::{format, theme, ui};
 
-/// Raccourcis de Retour et de Suivant, et comment les écrire : ceux du système.
-#[cfg(target_os = "macos")]
-pub const BACK_KEYS: (&str, &str) = ("Primary+[", "⌘[");
-#[cfg(target_os = "macos")]
-pub const FORWARD_KEYS: (&str, &str) = ("Primary+]", "⌘]");
-#[cfg(not(target_os = "macos"))]
-pub const BACK_KEYS: (&str, &str) = ("Alt+Left", "Alt+←");
-#[cfg(not(target_os = "macos"))]
-pub const FORWARD_KEYS: (&str, &str) = ("Alt+Right", "Alt+→");
-
 /// Une page de l'application (un écran du routeur Angular).
 pub trait Page {
     /// Affichée (`arg` : l'élément d'une page de détail).
@@ -830,8 +820,8 @@ impl App {
             ("refresh", "Primary+R"),
             ("refresh", "F5"),
             ("search", "Primary+F"),
-            ("back", BACK_KEYS.0),
-            ("forward", FORWARD_KEYS.0),
+            ("back", ui::BACK_KEYS.0),
+            ("forward", ui::FORWARD_KEYS.0),
             ("keys", "F1"),
             ("sidebar", "Primary+B"),
         ];

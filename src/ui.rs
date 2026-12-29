@@ -8,9 +8,19 @@ use std::rc::Rc;
 
 use nativeui::prelude::*;
 
-use crate::app::{app, BACK_KEYS, FORWARD_KEYS};
+use crate::app::app;
 use crate::i18n::{tr, tr1};
 use crate::store;
+
+/// Raccourcis de Retour et de Suivant, et comment les écrire : ceux du système.
+#[cfg(target_os = "macos")]
+pub const BACK_KEYS: (&str, &str) = ("Primary+[", "⌘[");
+#[cfg(target_os = "macos")]
+pub const FORWARD_KEYS: (&str, &str) = ("Primary+]", "⌘]");
+#[cfg(not(target_os = "macos"))]
+pub const BACK_KEYS: (&str, &str) = ("Alt+Left", "Alt+←");
+#[cfg(not(target_os = "macos"))]
+pub const FORWARD_KEYS: (&str, &str) = ("Alt+Right", "Alt+→");
 
 /// Racine d'une page : une colonne défilante de largeur de lecture.
 pub struct PageRoot {
