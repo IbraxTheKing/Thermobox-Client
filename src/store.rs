@@ -113,6 +113,12 @@ pub struct Preferences {
     pub sidebar_collapsed: bool,
     /// "delta" | "temperature" (couleurs des pièces, « Maison »).
     pub home_colors: String,
+    /// Mode daltonien : "none" | "red-green" | "blue-yellow".
+    pub color_vision: String,
+    /// Tri de l'aperçu (téléphone) : "place" | "name" | "delta" | "temperature".
+    pub sort: String,
+    /// Couleurs du téléphone (Android 12 et plus récent).
+    pub system_colors: bool,
     /// "default" | "system" | id de palette.
     pub accent: String,
     /// Écart qui colore une salle à moitié (Panneau).
@@ -155,6 +161,9 @@ impl Default for Preferences {
             keyboard: true,
             sidebar_collapsed: false,
             home_colors: "delta".into(),
+            color_vision: "none".into(),
+            sort: "place".into(),
+            system_colors: true,
             accent: "default".into(),
             tolerance: 1.0,
             card_size: 1.0,

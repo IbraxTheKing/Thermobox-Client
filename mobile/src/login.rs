@@ -3,15 +3,16 @@
 use nativeui::prelude::*;
 use nativeui_mobile::{KeyboardInput, ReturnKey};
 
-use crate::api::models::{LoginResponse, User};
+use crate::api::models::{LoginResponse, User, UserChanges};
 use crate::api::{self, Api};
 use crate::app::{app, request, spawn};
 use crate::i18n::tr;
 use crate::store::Account;
-use crate::{labelled, titled as screen, row, ui};
+use crate::kit::{self, page as screen, Group};
+use crate::{labelled, ui};
 
 pub fn page() -> ScrollArea {
-    let (root, body) = screen("ThermoBox", &tr("Connexion"));
+    let (root, body) = screen(&tr("Bonjour"), &tr("La température de chaque salle, en un coup d'œil."));
     let a = app();
     if let Some(n) = a.notice.borrow_mut().take() {
         body.add_widget(&ui::message("", &n, Tone::Warning));
@@ -21,15 +22,15 @@ pub fn page() -> ScrollArea {
     // Les comptes de cet appareil : un toucher les ouvre (ou remplit le formulaire).
     let known = a.accounts.borrow().sorted();
     if !known.is_empty() {
-        let (card, v) = ui::panel(&tr("Comptes enregistrés"));
+        let mut g = Group::new();
         for acc in known.iter().cloned() {
-            let detail = format!("{}{}", a.server_label(&acc.server), if acc.openable() { String::new() } else { format!(" · {}", tr("Mot de passe à saisir")) });
+            let detail = format!("{}{}", a.server_label(&acc.server), if acc.openable() { String::new() } else { format!(", {}", tr("Mot de passe à saisir")) });
             let (s, u, p) = (server.clone(), user.clone(), password.clone());
-            v.add_widget(&row(
+            g.go(
                 StandardIcon::User,
                 &acc.user.username.clone(),
                 &detail,
-                Some(Box::new(move || {
+                move || {
                     if acc.openable() {
                         app().open_account(&acc);
                     } else {
@@ -37,13 +38,16 @@ pub fn page() -> ScrollArea {
                         u.set_text(&acc.user.username);
                         p.set_focus();
                     }
-                })),
-            ));
+                },
+            );
         }
-        body.add_widget(&card);
+        body.add_widget(&g.build());
     }
 
-    let (card, v) = ui::panel(&if known.is_empty() { tr("Se connecter") } else { tr("Un autre compte") });
+    if !known.is_empty() {
+        body.add_widget(&kit::section(&tr("Un autre compte")));
+    }
+    let v = VBoxLayout::with_spacing(12);
     if let Some(last) = known.first() {
         server.set_text(api::readable(&last.server));
     }
@@ -57,10 +61,15 @@ pub fn page() -> ScrollArea {
     error.set_tone(Tone::Error);
     error.set_visible(false);
     v.add_widget(&error);
-    let go = PushButton::new(&tr("Se connecter"));
-    go.set_style(ButtonStyle::Accent);
+    let go = kit::main_button(&tr("Se connecter"));
     v.add_widget(&go);
-    body.add_widget(&card);
+    let create = PushButton::new(&tr("Créer un compte"));
+    create.set_style(ButtonStyle::Flat);
+    create.set_halign(Align::Center);
+    v.add_widget(&create);
+    body.add_widget(&v);
+    let (s, u, p) = (server.clone(), user.clone(), password.clone());
+    create.clicked().connect(move |_| register(&s, &u, &p));
 
     let u = user.clone();
     server.return_pressed().connect(move |_| u.set_focus());
@@ -124,7 +133,7 @@ pub fn page() -> ScrollArea {
 /// d'entrer.
 pub fn new_password(forced: bool) -> ScrollArea {
     let (root, body) = screen(&tr("Nouveau mot de passe"), &if forced { tr("Ton mot de passe est provisoire : choisis le tien pour continuer.") } else { String::new() });
-    let (card, v) = ui::panel(&tr("Mot de passe"));
+    let v = VBoxLayout::with_spacing(12);
     let fields = [LineEdit::password(), LineEdit::password(), LineEdit::password()];
     for (f, l) in fields.iter().zip([tr("Mot de passe actuel"), tr("Nouveau mot de passe"), tr("Encore une fois")]) {
         labelled(&v, &l, f);
@@ -133,10 +142,9 @@ pub fn new_password(forced: bool) -> ScrollArea {
     error.set_tone(Tone::Error);
     error.set_visible(false);
     v.add_widget(&error);
-    let go = PushButton::new(&tr("Changer le mot de passe"));
-    go.set_style(ButtonStyle::Accent);
+    let go = kit::main_button(&tr("Changer le mot de passe"));
     v.add_widget(&go);
-    body.add_widget(&card);
+    body.add_widget(&v);
     if forced {
         let out = PushButton::new(&tr("Se déconnecter"));
         out.set_style(ButtonStyle::Flat);
@@ -186,4 +194,49 @@ pub fn new_password(forced: bool) -> ScrollArea {
         );
     });
     root
+}
+
+/// Créer un compte, si le serveur l'accepte : il commence comme lecteur.
+fn register(server: &LineEdit, user: &LineEdit, password: &LineEdit) {
+    let v = VBoxLayout::with_spacing(12);
+    let fields = [LineEdit::new(), LineEdit::new(), LineEdit::password(), LineEdit::password()];
+    fields[0].set_text(server.text());
+    fields[0].set_keyboard(KeyboardInput::Url, ReturnKey::Next);
+    for (f, l) in fields.iter().zip([tr("Serveur"), tr("Nom d'utilisateur"), tr("Mot de passe (8 caractères au moins)"), tr("Encore une fois")]) {
+        labelled(&v, &l, f);
+    }
+    let (server, user, password) = (server.clone(), user.clone(), password.clone());
+    kit::dialog(&tr("Créer un compte"), &v, &tr("Créer"), move || {
+        let warn = |t: String| {
+            app().toast(&t, Tone::Warning);
+            false
+        };
+        let Some(base) = api::to_base(&fields[0].text()) else { return warn(tr("Indique l'adresse du serveur")) };
+        let (name, pass) = (fields[1].text().trim().to_string(), fields[2].text());
+        if !(3..=50).contains(&name.chars().count()) || name.contains(' ') {
+            return warn(tr("Nom d'utilisateur : entre 3 et 50 caractères, sans espace"));
+        }
+        if pass.chars().count() < 8 || pass.len() > 72 {
+            return warn(tr("Mot de passe : au moins 8 caractères, 72 octets au plus"));
+        }
+        if pass != fields[3].text() {
+            return warn(tr("Les deux mots de passe sont différents"));
+        }
+        let ch = UserChanges { username: Some(name.clone()), password: Some(pass), ..Default::default() };
+        let (b, server, user, password) = (base.clone(), server.clone(), user.clone(), password.clone());
+        spawn(
+            move || Api::new(&b, None).post::<_, serde_json::Value>("/users", &ch),
+            move |r| match r {
+                Ok(_) => {
+                    server.set_text(api::readable(&base));
+                    user.set_text(&name);
+                    password.set_focus();
+                    app().toast(&tr("Compte créé : tu peux maintenant te connecter."), Tone::Success);
+                }
+                Err(e) if e.is(409) => app().toast(&tr("Ce nom d'utilisateur est déjà pris"), Tone::Error),
+                Err(e) => app().error(&e),
+            },
+        );
+        true
+    });
 }

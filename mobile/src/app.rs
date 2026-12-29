@@ -1,6 +1,7 @@
 //! L'état de l'application : session, arbre des salles, onglets.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use nativeui::prelude::*;
@@ -53,6 +54,29 @@ pub struct App {
     tabs: RefCell<Option<AdaptiveTabs>>,
     poll: Timer,
     loading: Cell<bool>,
+    /// Actions de la barre du haut, par route d'écran.
+    actions: RefCell<HashMap<String, Vec<Act>>>,
+    /// Écran affiché : recalculé quand l'onglet, l'écran ou ses actions changent.
+    refresh: RefCell<Option<Rc<dyn Fn()>>>,
+}
+
+/// Une action de la barre du haut.
+#[derive(Clone)]
+pub struct Act {
+    pub icon: StandardIcon,
+    pub title: String,
+    /// Faux : dans le menu ⋮.
+    pub shown: bool,
+    pub run: Rc<dyn Fn()>,
+}
+
+pub fn act(icon: StandardIcon, title: &str, run: impl Fn() + 'static) -> Act {
+    Act { icon, title: title.into(), shown: true, run: Rc::new(run) }
+}
+
+/// Action rangée dans le menu ⋮.
+pub fn more(icon: StandardIcon, title: &str, run: impl Fn() + 'static) -> Act {
+    Act { shown: false, ..act(icon, title, run) }
 }
 
 thread_local! {
@@ -114,6 +138,8 @@ impl App {
         if !cfg!(target_os = "android") {
             win.set_window_title("ThermoBox");
         }
+        // Formes, titres et barre flottante de Material 3 Expressive
+        win.add_native_class("expressive");
         win.resize(400, 820);
         let info = ScreenInfo::of(&win);
         let host = VBoxLayout::new();
@@ -134,6 +160,8 @@ impl App {
             tabs: RefCell::new(None),
             poll: Timer::with_interval(30_000),
             loading: Cell::new(false),
+            actions: RefCell::default(),
+            refresh: RefCell::new(None),
             win: win.clone(),
         });
         // Un lancement précédent dans le même processus (Android) : oublié.
@@ -157,10 +185,14 @@ impl App {
         me.app.lifecycle().connect(|e| {
             let a = app();
             match e {
-                LifecycleEvent::ApplicationSuspended => a.poll.stop(),
+                LifecycleEvent::ApplicationSuspended => {
+                    a.poll.stop();
+                    crate::notify::stop();
+                }
                 LifecycleEvent::ApplicationResumed if a.session().is_some() => {
                     a.poll.start();
                     a.reload_tree();
+                    crate::notify::start();
                 }
                 _ => {}
             }
@@ -230,6 +262,8 @@ impl App {
 
     fn show(&self, w: &impl Widget) {
         *self.tabs.borrow_mut() = None;
+        *self.refresh.borrow_mut() = None;
+        self.win.set_actions(&[]);
         self.host.clear();
         w.set_vexpand(true);
         self.host.add_widget(w);
@@ -239,6 +273,7 @@ impl App {
 
     pub fn show_login(&self) {
         self.poll.stop();
+        crate::notify::stop();
         *self.session.borrow_mut() = None;
         *self.tree.borrow_mut() = None;
         self.show(&crate::login::page());
@@ -336,6 +371,7 @@ impl App {
 
     fn enter(&self) {
         let Some(s) = self.session() else { return };
+        self.actions.borrow_mut().clear();
         let tabs = AdaptiveTabs::new(&self.info);
         let mut navs: Vec<Navigator> = Vec::new();
         let mut tab = |title: &str, icon, nav: Navigator| {
@@ -347,21 +383,32 @@ impl App {
         if s.manager() {
             tab(&tr("Gérer"), StandardIcon::Sliders, crate::manage::tab());
         }
-        if s.admin() {
-            tab(&tr("Serveur"), StandardIcon::Server, crate::server::tab());
-        }
-        tab(&tr("Compte"), StandardIcon::User, crate::account::tab());
+        tab(&tr("Plus"), StandardIcon::Settings, crate::account::tab());
         self.show(&tabs);
         tabs.handle_back(&self.win);
-        // La barre du haut porte le titre de l'écran affiché.
-        let title = {
+        // La barre du haut porte le titre et les actions de l'écran affiché.
+        let title: Rc<dyn Fn()> = {
             let (t, navs) = (tabs.clone(), navs.clone());
             Rc::new(move || {
-                if let Some(n) = t.current().and_then(|i| navs.get(i)) {
-                    app().win.set_page_title(&n.title());
-                }
+                let a = app();
+                let Some(n) = t.current().and_then(|i| navs.get(i)) else { return };
+                a.win.set_page_title(&n.title());
+                let list = n.route().and_then(|r| a.actions.borrow().get(&r).cloned()).unwrap_or_default();
+                let list: Vec<Action> = list
+                    .iter()
+                    .enumerate()
+                    .map(|(i, x)| {
+                        let v = Action::new(&format!("act{i}"), &x.title).with_icon(x.icon);
+                        let v = if x.shown { v } else { v.secondary() };
+                        let run = x.run.clone();
+                        v.triggered().connect(move |_| run());
+                        v
+                    })
+                    .collect();
+                a.win.set_actions(&list);
             })
         };
+        *self.refresh.borrow_mut() = Some(title.clone());
         title();
         let f = title.clone();
         tabs.changed().connect(move |_| f());
@@ -376,6 +423,56 @@ impl App {
         *self.tabs.borrow_mut() = Some(tabs);
         self.reload_tree();
         self.poll.start();
+        crate::notify::start();
+        crate::guide::maybe_start();
+    }
+
+    /// Actions de la barre du haut pour l'écran de route `route`.
+    pub fn set_actions(&self, route: &str, list: Vec<Act>) {
+        self.actions.borrow_mut().insert(route.into(), list);
+        let f = self.refresh.borrow().clone();
+        if let Some(f) = f {
+            f();
+        }
+    }
+
+    /// Le compte de la session a changé (profil).
+    pub fn set_user(&self, user: User) {
+        if let Some(s) = self.session.borrow_mut().as_mut() {
+            s.user = user.clone();
+            let mut a = self.accounts.borrow_mut();
+            if let Some(x) = a.list.iter_mut().find(|x| x.key == s.key) {
+                x.user = user;
+            }
+            a.save();
+        }
+    }
+
+    pub fn server_name(&self, base: &str) -> Option<String> {
+        self.servers.borrow().get(base).and_then(|i| i.display_name.clone()).filter(|n| !n.is_empty())
+    }
+
+    pub fn toggle_favorite(self: &Rc<Self>, id: i64) {
+        let Some(t) = self.tree() else { return };
+        let on = !t.nodes.iter().find(|n| n.id == id).map(|n| n.favorite).unwrap_or(false);
+        self.patch_node(id, |n| n.favorite = on);
+        request(
+            move |a| {
+                let path = format!("/favorites/{id}");
+                if on {
+                    a.send::<serde_json::Value, serde_json::Value>("PUT", &path, None)
+                } else {
+                    a.delete::<serde_json::Value>(&path)
+                }
+            },
+            move |r| match r {
+                Ok(_) => app().toast(&if on { tr("Ajoutée aux favoris") } else { tr("Retirée des favoris") }, Tone::Neutral),
+                Err(e) => {
+                    app().patch_node(id, |n| n.favorite = !on);
+                    app().error(&e);
+                }
+            },
+        );
     }
 
     // ── L'arbre ─────────────────────────────────────────────────────────
