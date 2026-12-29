@@ -8,7 +8,7 @@ use crate::api::{self, Api};
 use crate::app::{app, request, spawn};
 use crate::i18n::tr;
 use crate::store::Account;
-use crate::{labelled, page as screen, row, ui};
+use crate::{labelled, titled as screen, row, ui};
 
 pub fn page() -> ScrollArea {
     let (root, body) = screen("ThermoBox", &tr("Connexion"));

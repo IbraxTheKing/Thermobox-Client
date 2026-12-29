@@ -11,7 +11,10 @@ use crate::{labelled, page, row, ui};
 pub fn tab() -> Navigator {
     let nav = Navigator::new();
     let n = nav.clone();
-    nav.register("account", move |_| Screen::new(tr("Compte"), &home(&n)));
+    nav.register("account", move |_| {
+        let name = app().session().map(|s| s.user.username).unwrap_or_default();
+        Screen::new(name, &home(&n))
+    });
     nav.register("password", |_| Screen::new(tr("Nouveau mot de passe"), &crate::login::new_password(false)));
     let _ = nav.push("account");
     nav
@@ -25,8 +28,8 @@ fn change(f: impl FnOnce(&mut Preferences)) {
 
 fn home(nav: &Navigator) -> ScrollArea {
     let a = app();
-    let Some(s) = a.session() else { return page("", "").0 };
-    let (root, body) = page(&s.user.username, &format!("{} · {}", s.role().label(), a.server_label(&s.api.base)));
+    let Some(s) = a.session() else { return page("").0 };
+    let (root, body) = page(&format!("{} · {}", s.role().label(), a.server_label(&s.api.base)));
 
     let (card, v) = ui::panel(&tr("Comptes"));
     for acc in a.accounts.borrow().sorted().into_iter().filter(|x| x.key != s.key) {

@@ -60,11 +60,12 @@ pub fn launch() {
     if let Some(d) = files_dir() {
         store::set_dir(d);
     }
+    #[cfg(target_os = "android")]
+    theme::SYSTEM_COLORS.store(sdk() >= 31, std::sync::atomic::Ordering::Relaxed);
     let prefs = store::Preferences::load();
     i18n::init(&prefs.language, &app.locale());
     format::set_fahrenheit(prefs.unit == "F");
-    // Le style du client d'ordinateur : cartes, textes, espacements
-    if let Err(e) = nativeui::markup::load_style("app", nativeui::include_ui!("../ui/style/app.nuis")) {
+    if let Err(e) = nativeui::markup::load_style("app", nativeui::include_ui!("ui.nuis")) {
         eprintln!("ThermoBox : style ignoré : {e}");
     }
     app::App::start(app.clone(), prefs);
@@ -87,14 +88,26 @@ fn files_dir() -> Option<std::path::PathBuf> {
 
 nativeui_mobile::entry_point!(launch);
 
-/// Une page qui défile : grand titre, sous-titre, contenu.
-pub(crate) fn page(title: &str, subtitle: &str) -> (ScrollArea, VBoxLayout) {
-    let (scroll, body, _) = titled(title, subtitle);
+/// Version d'Android (30 : Android 11).
+#[cfg(target_os = "android")]
+fn sdk() -> i32 {
+    nativeui::native::android::with_activity(|env, _| env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?.i()).unwrap_or(30)
+}
+
+/// Une page qui défile. Son titre est celui de l'écran, dans la barre du haut.
+pub(crate) fn page(subtitle: &str) -> (ScrollArea, VBoxLayout) {
+    let scroll = ScrollArea::new();
+    let body = VBoxLayout::with_spacing(12);
+    body.set_margins(Margins { left: 16, top: 8, right: 16, bottom: 24 });
+    if !subtitle.is_empty() {
+        body.add_widget(&ui::dim(subtitle));
+    }
+    scroll.set_widget(&body);
     (scroll, body)
 }
 
-/// Comme [`page`], avec le titre, s'il doit changer.
-pub(crate) fn titled(title: &str, subtitle: &str) -> (ScrollArea, VBoxLayout, Label) {
+/// Page sans barre du haut (connexion) : grand titre, sous-titre, contenu.
+pub(crate) fn titled(title: &str, subtitle: &str) -> (ScrollArea, VBoxLayout) {
     let scroll = ScrollArea::new();
     let body = VBoxLayout::with_spacing(14);
     body.set_margins(Margins { left: 16, top: 14, right: 16, bottom: 24 });
@@ -107,21 +120,21 @@ pub(crate) fn titled(title: &str, subtitle: &str) -> (ScrollArea, VBoxLayout, La
     }
     body.add_widget(&head);
     scroll.set_widget(&body);
-    (scroll, body, t)
+    (scroll, body)
 }
 
 /// Une ligne à toucher : icône, titre, détail, chevron.
 pub(crate) fn row(icon: StandardIcon, title: &str, detail: &str, go: Option<Box<dyn Fn()>>) -> HBoxLayout {
-    let r = HBoxLayout::with_spacing(12);
-    r.set_minimum_size(0, 48);
-    let i = Icon::sized(icon, 20);
-    i.set_tone(Tone::Accent);
+    let r = HBoxLayout::with_spacing(16);
+    r.set_minimum_size(0, 56);
+    let i = Icon::sized(icon, 24);
+    i.set_tone(Tone::Dim);
     i.set_valign(Align::Center);
     r.add_widget(&i);
     let t = VBoxLayout::with_spacing(1);
     t.set_hexpand(true);
     t.set_valign(Align::Center);
-    let l = Label::styled(title, TextStyle::Strong);
+    let l = Label::styled(title, TextStyle::Heading);
     l.set_word_wrap(true);
     t.add_widget(&l);
     if !detail.is_empty() {

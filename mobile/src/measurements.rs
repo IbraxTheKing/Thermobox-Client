@@ -44,7 +44,7 @@ struct Measurements {
 
 impl Measurements {
     fn build() -> Rc<Self> {
-        let (root, body) = page(&tr("Mesures"), "");
+        let (root, body) = page("");
         let choice = ComboBox::new(&[]);
         choice.set_accessible_name(&tr("Salle"));
         body.add_widget(&choice);

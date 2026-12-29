@@ -19,7 +19,11 @@ use crate::{format, page, row, theme, ui};
 pub fn tab() -> Navigator {
     let nav = Navigator::new();
     let n = nav.clone();
-    nav.register("server", move |_| Screen::new(tr("Serveur"), &home(&n)));
+    nav.register("server", move |_| {
+        let a = app();
+        let name = a.session().map(|s| a.server_label(&s.api.base)).unwrap_or_else(|| tr("Serveur"));
+        Screen::new(name, &home(&n))
+    });
     nav.register("resources", |_| {
         let r = Rc::new(Resources::build());
         let (a, b) = (r.clone(), r.clone());
@@ -34,7 +38,7 @@ pub fn tab() -> Navigator {
     nav.register("updates", |_| Screen::new(tr("Mises à jour"), &updates()));
     nav.register("log", |_| Screen::new(tr("Journal"), &log()));
     nav.register("plugins", |_| {
-        let (root, body) = page(&tr("Plugins"), "");
+        let (root, body) = page("");
         let v = VBoxLayout::with_spacing(14);
         body.add_widget(&v);
         crate::server_plugins::render(&v);
@@ -48,7 +52,7 @@ fn home(nav: &Navigator) -> ScrollArea {
     let a = app();
     let base = a.session().map(|s| s.api.base).unwrap_or_default();
     let version = a.servers.borrow().get(&base).map(|i| i.version.clone()).unwrap_or_default();
-    let (root, body) = page(&a.server_label(&base), &format!("ThermoBox {version} · {}", crate::api::readable(&base)));
+    let (root, body) = page(&format!("ThermoBox {version} · {}", crate::api::readable(&base)));
     let (card, v) = ui::panel("");
     let open = |route: &'static str| -> Option<Box<dyn Fn()>> {
         let nav = nav.clone();
@@ -95,7 +99,7 @@ struct Resources {
 
 impl Resources {
     fn build() -> Self {
-        let (root, body) = page(&tr("Ressources"), "");
+        let (root, body) = page("");
         let (card, v) = ui::panel("");
         let figures = ui::wrap(&tr("Chargement…"));
         v.add_widget(&figures);
@@ -154,7 +158,7 @@ fn read(figures: Label, charts: [LineChart; 2], seen: Rc<RefCell<VecDeque<(i64, 
 // ── Mises à jour ────────────────────────────────────────────────────────
 
 fn updates() -> ScrollArea {
-    let (root, body) = page(&tr("Mises à jour"), "");
+    let (root, body) = page("");
     let host = VBoxLayout::with_spacing(14);
     host.add_widget(&ui::loading(&tr("Chargement…")));
     body.add_widget(&host);
@@ -204,7 +208,6 @@ fn updates() -> ScrollArea {
 fn log() -> VBoxLayout {
     let root = VBoxLayout::with_spacing(12);
     root.set_margins(Margins { left: 16, top: 14, right: 16, bottom: 0 });
-    root.add_widget(&Label::styled(&tr("Journal"), TextStyle::LargeTitle));
     let state = ui::dim(&tr("Chargement…"));
     root.add_widget(&state);
     let list = ListWidget::new();
