@@ -948,8 +948,10 @@ fn render_alerts(host: &VBoxLayout, o: &AlertOverview) {
     if o.channels.is_empty() {
         v.add_widget(&ui::empty_state(StandardIcon::Bell, &tr("Aucun canal"), &tr("Un e-mail (serveur SMTP) ou un webhook (Discord, Slack, Teams, n8n…) : où envoyer les alertes.")));
     }
+    let new = ui::arrivals("channels", o.channels.iter().map(|c| c.id.to_string()));
     for c in &o.channels {
         let row = HBoxLayout::with_spacing(8);
+        let me = ui::any(&row);
         let sw = Switch::new(c.enabled);
         let id = c.id;
         sw.toggled().connect(move |on| {
@@ -990,11 +992,14 @@ fn render_alerts(host: &VBoxLayout, o: &AlertOverview) {
         let name = c.name.clone();
         del.clicked().connect(move |_| {
             ui::confirm(&tr1("Supprimer « {0} » ?", &name), &tr("Les règles n'enverront plus rien par ce canal."), &tr("Supprimer"), true, move || {
-                call(move |a| a.delete::<serde_json::Value>(&format!("/alerts/channels/{id}")), |_| reload_alerts());
+                call(move |a| a.delete::<serde_json::Value>(&format!("/alerts/channels/{id}")), move |_| ui::leave(me, reload_alerts));
             });
         });
         row.add_widget(&del);
         v.add_widget(&row);
+        if new.contains(&id.to_string()) {
+            ui::enter(&row);
+        }
     }
     host.add_widget(&card);
 
@@ -1017,8 +1022,10 @@ fn render_alerts(host: &VBoxLayout, o: &AlertOverview) {
             &tr("Quand alerter (écart à la consigne, durée), où (toute l'installation ou certains bâtiments, étages, salles) et quels canaux prévenir."),
         ));
     }
+    let new = ui::arrivals("rules", o.rules.iter().map(|r| r.id.to_string()));
     for r in &o.rules {
         let row = HBoxLayout::with_spacing(8);
+        let me = ui::any(&row);
         let sw = Switch::new(r.enabled);
         let id = r.id;
         sw.toggled().connect(move |on| {
@@ -1048,11 +1055,14 @@ fn render_alerts(host: &VBoxLayout, o: &AlertOverview) {
         let name = r.name.clone();
         del.clicked().connect(move |_| {
             ui::confirm(&tr1("Supprimer « {0} » ?", &name), &tr("Ses alertes en cours se terminent."), &tr("Supprimer"), true, move || {
-                call(move |a| a.delete::<serde_json::Value>(&format!("/alerts/rules/{id}")), |_| reload_alerts());
+                call(move |a| a.delete::<serde_json::Value>(&format!("/alerts/rules/{id}")), move |_| ui::leave(me, reload_alerts));
             });
         });
         row.add_widget(&del);
         v.add_widget(&row);
+        if new.contains(&id.to_string()) {
+            ui::enter(&row);
+        }
     }
     host.add_widget(&card);
 }

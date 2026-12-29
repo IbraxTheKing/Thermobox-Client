@@ -44,15 +44,8 @@ impl RoomPage {
         *self.dial.borrow_mut() = None;
         *self.apply.borrow_mut() = None;
 
-        // En-tête : retour, chemin, nom, actions d'administrateur
+        // En-tête : chemin, nom, actions d'administrateur
         let head = HBoxLayout::with_spacing(12);
-        if a.can_go_back() {
-            let back = ui::icon_button(StandardIcon::Back, &tr("Retour"));
-            back.set_style(ButtonStyle::Flat);
-            back.set_valign(Align::Center);
-            back.clicked().connect(|_| app().back());
-            head.add_widget(&back);
-        }
         let titles = VBoxLayout::with_spacing(2);
         let crumbs = HBoxLayout::with_spacing(6);
         let kind = Badge::new(&tr("Boîtier"), Tone::Neutral);

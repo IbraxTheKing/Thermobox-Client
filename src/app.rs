@@ -77,6 +77,8 @@ pub struct App {
     pub pages: RefCell<HashMap<&'static str, Rc<dyn Page>>>,
     pub route: RefCell<Option<Route>>,
     pub history: RefCell<Vec<Route>>,
+    /// Pages quittées par Retour, la prochaine à la fin (Suivant).
+    future: RefCell<Vec<Route>>,
     /// Message à montrer sur l'écran de connexion (session terminée…).
     pub login_notice: RefCell<Option<(String, String, Tone)>>,
     pub update_badge: Cell<bool>,
@@ -150,6 +152,7 @@ impl App {
             pages: RefCell::new(HashMap::new()),
             route: RefCell::new(None),
             history: RefCell::new(Vec::new()),
+            future: RefCell::new(Vec::new()),
             login_notice: RefCell::new(None),
             update_badge: Cell::new(false),
             tree_loading: Cell::new(false),
@@ -184,6 +187,9 @@ impl App {
         });
         let me = self.clone();
         w.back_requested().connect(move |_| me.back());
+        // Balayage à deux doigts : la page est déjà en place.
+        let me = self.clone();
+        w.swiped().connect(move |d| me.travel(*d, StackTransition::None));
         let me = self.clone();
         w.action_triggered().connect(move |id| {
             // Entrées du menu du compte, puis raccourcis de la fenêtre.
@@ -311,7 +317,7 @@ impl App {
         crate::plugins::stop_all();
         *self.session.borrow_mut() = None;
         *self.tree.borrow_mut() = None;
-        self.history.borrow_mut().clear();
+        self.forget_history();
         self.win.set_navigation(Vec::new(), Vec::new());
         self.win.set_back_enabled(false);
         self.win.set_shortcuts(Vec::new());
@@ -358,7 +364,7 @@ impl App {
         *self.session.borrow_mut() =
             Some(Session { api: Api::new(&acc.server, acc.token.as_deref()), user: user.clone(), key: acc.key.clone() });
         *self.tree.borrow_mut() = None;
-        self.history.borrow_mut().clear();
+        self.forget_history();
         if user.must_change_password == Some(true) {
             self.win.set_navigation(Vec::new(), Vec::new());
             self.goto_raw("password", None);
@@ -398,7 +404,9 @@ impl App {
         self.update_navigation();
         self.set_shortcuts();
         self.win.set_sidebar_visible(!self.prefs.borrow().sidebar_collapsed);
-        self.goto_top("overview");
+        // La connexion ne fait pas partie de l'historique.
+        self.forget_history();
+        self.goto_raw("overview", None);
         // `thermobox --open room/12` : ouvre directement une page.
         if let Some(r) = std::env::args().skip_while(|a| a != "--open").nth(1) {
             let mut it = r.splitn(2, '/');
@@ -681,6 +689,15 @@ impl App {
         // Chaque page affiche son grand titre ; pas d'en-tête en double.
         self.win.set_page_title("");
         self.switching.set(false);
+        let page = |l: &RefCell<Vec<Route>>| l.borrow().last().map(|r| r.page.clone());
+        // Le bouton Retour du système, dans la barre du haut.
+        self.win.set_back_enabled(self.can_go_back());
+        self.win.set_swipe_pages(page(&self.history).as_deref(), page(&self.future).as_deref());
+    }
+
+    fn forget_history(&self) {
+        self.history.borrow_mut().clear();
+        self.future.borrow_mut().clear();
     }
 
     /// Nom de la page dans la barre de titre (« Thermobox · Salle 101 »,
@@ -697,24 +714,41 @@ impl App {
         !self.history.borrow().is_empty()
     }
 
-    /// Ouvre une page en gardant la précédente dans l'historique (Retour).
+    /// Ouvre une page ; la précédente reste dans l'historique (Retour).
     pub fn goto(&self, page: &str, arg: Option<i64>) {
-        let cur = self.route.borrow().clone();
-        if let Some(c) = cur {
-            if c.page == page && c.arg == arg {
-                return;
-            }
-            self.history.borrow_mut().push(c);
+        if !self.leave_for(page, arg) {
+            return;
         }
         self.win.set_page_transition(StackTransition::SlideForward);
         self.goto_raw(page, arg);
         self.win.set_page_transition(StackTransition::Platform);
     }
 
-    /// Destination de premier niveau : l'historique repart de zéro.
+    /// Destination de premier niveau (barre latérale) : Retour y ramène aussi,
+    /// comme dans les réglages de macOS et de Windows.
     pub fn goto_top(&self, page: &str) {
-        self.history.borrow_mut().clear();
-        self.goto_raw(page, None);
+        if self.leave_for(page, None) {
+            self.goto_raw(page, None);
+        }
+    }
+
+    /// Garde la page affichée dans l'historique ; `false` si c'est déjà celle
+    /// demandée.
+    fn leave_for(&self, page: &str, arg: Option<i64>) -> bool {
+        const MAX: usize = 50;
+        let cur = self.route.borrow().clone();
+        if let Some(c) = cur {
+            if c.page == page && c.arg == arg {
+                return false;
+            }
+            let mut h = self.history.borrow_mut();
+            h.push(c);
+            if h.len() > MAX {
+                h.remove(0);
+            }
+            self.future.borrow_mut().clear();
+        }
+        true
     }
 
     fn open_top(&self, page: &str) {
@@ -728,10 +762,25 @@ impl App {
     }
 
     pub fn back(&self) {
-        let prev = self.history.borrow_mut().pop();
-        if let Some(p) = prev {
-            self.win.set_page_transition(StackTransition::SlideBack);
-            self.goto_raw(&p.page, p.arg);
+        self.travel(SwipeDirection::Back, StackTransition::SlideBack);
+    }
+
+    /// Retourne à la page d'où l'on vient de revenir.
+    pub fn forward(&self) {
+        self.travel(SwipeDirection::Forward, StackTransition::SlideForward);
+    }
+
+    /// Une page en arrière ou en avant dans l'historique.
+    fn travel(&self, d: SwipeDirection, transition: StackTransition) {
+        let (from, to) = match d {
+            SwipeDirection::Back => (&self.history, &self.future),
+            SwipeDirection::Forward => (&self.future, &self.history),
+        };
+        let next = from.borrow_mut().pop();
+        if let Some(n) = next {
+            to.borrow_mut().extend(self.route.borrow().clone());
+            self.win.set_page_transition(transition);
+            self.goto_raw(&n.page, n.arg);
             self.win.set_page_transition(StackTransition::Platform);
         }
     }
@@ -771,7 +820,8 @@ impl App {
             ("refresh", "Primary+R"),
             ("refresh", "F5"),
             ("search", "Primary+F"),
-            ("back", "Alt+Left"),
+            ("back", ui::BACK_KEYS.0),
+            ("forward", ui::FORWARD_KEYS.0),
             ("keys", "F1"),
             ("sidebar", "Primary+B"),
         ];
@@ -810,6 +860,7 @@ impl App {
                 self.refresh_page();
             }
             "back" => self.back(),
+            "forward" => self.forward(),
             "sidebar" => {
                 let v = !self.win.is_sidebar_visible();
                 self.win.set_sidebar_visible(v);

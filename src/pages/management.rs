@@ -708,6 +708,7 @@ impl Management {
         for (i, h) in [tr("Utilisateur"), tr("Rôle"), tr("Accès"), tr("Groupes"), tr("Actions")].iter().enumerate() {
             g.add_widget(&Label::styled(h, TextStyle::Strong), 0, i as i32 + 1);
         }
+        let new = ui::arrivals("users", self.users.borrow().iter().filter_map(|u| u.id).map(|i| i.to_string()));
         for (row, u) in users.iter().enumerate() {
             let y = row as i32 + 1;
             let Some(id) = u.id else { continue };
@@ -797,6 +798,9 @@ impl Management {
             });
             acts.add_widget(&d);
             g.add_widget(&acts, y, 5);
+            if new.contains(&id.to_string()) {
+                [ui::any(&nm), ui::any(&role), ui::any(&ab), ui::any(&gb), ui::any(&acts)].iter().for_each(ui::enter);
+            }
         }
         v.add_widget(&g);
         list.add_widget(&card);
@@ -825,6 +829,7 @@ impl Management {
         for (i, h) in [tr("Groupe"), tr("Membres"), tr("Donne accès à"), tr("Actions")].iter().enumerate() {
             g.add_widget(&Label::styled(h, TextStyle::Strong), 0, i as i32);
         }
+        let new = ui::arrivals("groups", self.groups.borrow().iter().map(|g| g.id.to_string()));
         for (row, gr) in groups.iter().enumerate() {
             let y = row as i32 + 1;
             let n = VBoxLayout::with_spacing(0);
@@ -860,6 +865,9 @@ impl Management {
             });
             acts.add_widget(&del);
             g.add_widget(&acts, y, 3);
+            if new.contains(&gr.id.to_string()) {
+                [ui::any(&n), ui::any(&mb), ui::any(&acts)].iter().for_each(ui::enter);
+            }
         }
         v.add_widget(&g);
         list.add_widget(&card);
