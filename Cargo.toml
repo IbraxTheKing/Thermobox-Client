@@ -4,7 +4,7 @@ description = "ThermoBox — client natif (WinUI 3 sous Windows, GTK 4 / libadwa
 version = "26.12.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-authors = ["Ibrahim Bensaad"]
+authors = ["IbraxTheKing"]
 default-run = "thermobox"
 
 [[bin]]
