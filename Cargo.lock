@@ -896,6 +896,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "if-addrs"
+version = "0.13.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69b2eeee38fef3aa9b4cc5f1beea8a2444fc00e7377cafae396de3f5c2065e24"
+dependencies = [
+ "libc",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2006,6 +2016,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "149309498a5f7334b12ddae0cad8aba81ce785fe91755068867e017cf98fee46"
 
 [[package]]
+name = "socket2"
+version = "0.6.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "spki"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2085,6 +2105,7 @@ version = "27.1.0"
 dependencies = [
  "chrono",
  "dirs",
+ "if-addrs",
  "image",
  "nativeui",
  "nativeui-core",
@@ -2094,6 +2115,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "socket2",
  "ureq",
  "url",
  "webpki-roots 0.26.11",
@@ -2107,6 +2129,7 @@ dependencies = [
  "chrono",
  "dirs",
  "ed25519-dalek",
+ "if-addrs",
  "image",
  "nativeui",
  "rquickjs",
@@ -2115,6 +2138,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "socket2",
  "ureq",
  "url",
  "webpki-roots 0.26.11",
@@ -2563,6 +2587,15 @@ name = "windows-sys"
 version = "0.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
+dependencies = [
+ "windows-targets 0.52.6",
+]
+
+[[package]]
+name = "windows-sys"
+version = "0.59.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
 dependencies = [
  "windows-targets 0.52.6",
 ]

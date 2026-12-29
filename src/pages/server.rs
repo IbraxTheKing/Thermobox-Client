@@ -217,6 +217,15 @@ impl Server {
         v.add_widget(&lrow);
         self.body.add_widget(&card);
 
+        // HTTPS
+        if crate::https::available() {
+            let (card, v) = ui::panel("HTTPS");
+            let host = VBoxLayout::with_spacing(8);
+            v.add_widget(&host);
+            crate::https::render(&host);
+            self.body.add_widget(&card);
+        }
+
         // Températures acceptées
         let (card, v) = ui::panel(&tr("Températures acceptées"));
         v.add_widget(&ui::dim(&tr("Une mesure hors de ces bornes est ignorée ; une consigne hors de ces bornes est refusée.")));

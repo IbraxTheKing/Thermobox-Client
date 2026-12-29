@@ -150,6 +150,116 @@ fn refresh(list: VBoxLayout) {
     );
 }
 
+#[derive(Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct EngineVersion {
+    version: String,
+    prerelease: bool,
+    published_at: Option<String>,
+    size: u64,
+    installed: bool,
+    server: bool,
+    /// Inconnu avant le téléchargement : None.
+    compatible: Option<bool>,
+    reason: Option<String>,
+    blockers: Vec<Blocker>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+struct Blocker {
+    name: String,
+    version: String,
+}
+
+/// Les versions publiées de PluginEngine : celle à installer, au choix.
+fn show_versions(into: &VBoxLayout, host: &VBoxLayout, list: &VBoxLayout) {
+    into.clear();
+    into.add_widget(&ui::dim(&tr("Recherche des versions…")));
+    let (into, host, list) = (into.clone(), host.clone(), list.clone());
+    request(
+        |a| a.get::<Vec<EngineVersion>>("/plugin-engine/versions", &[]),
+        move |r| {
+            into.clear();
+            let versions = match r {
+                Ok(v) => v,
+                Err(e) => {
+                    into.add_widget(&ui::message("", &e.message, Tone::Warning));
+                    return;
+                }
+            };
+            if versions.is_empty() {
+                into.add_widget(&ui::dim(&tr("Aucune version publiée pour l'instant.")));
+            }
+            for x in versions {
+                into.add_widget(&version_row(x, &host, &list));
+            }
+        },
+    );
+}
+
+fn version_row(x: EngineVersion, host: &VBoxLayout, list: &VBoxLayout) -> HBoxLayout {
+    let row = HBoxLayout::with_spacing(10);
+    let t = VBoxLayout::with_spacing(2);
+    t.set_hexpand(true);
+    t.add_widget(&Label::styled(&x.version, TextStyle::Strong));
+    let mut about = Vec::new();
+    if x.server {
+        about.push(tr("celle du serveur"));
+    }
+    if x.prerelease {
+        about.push(tr("préversion"));
+    }
+    if let Some(d) = x.published_at.as_deref().and_then(crate::format::parse_str) {
+        about.push(crate::format::long_date(d));
+    }
+    about.push(mb(x.size));
+    t.add_widget(&ui::dim(&about.join(", ")));
+    let names = x.blockers.iter().map(|b| format!("{} {}", b.name, b.version)).collect::<Vec<_>>().join(", ");
+    let why = if !names.is_empty() {
+        Some(tr1("Incompatible avec {0} : mets ce plugin à jour ou désactive-le d'abord.", names))
+    } else if x.reason.is_some() {
+        Some(tr("Demande un serveur ThermoBox plus récent."))
+    } else {
+        None
+    };
+    if let Some(w) = &why {
+        let l = ui::wrap(w);
+        l.set_tone(Tone::Warning);
+        t.add_widget(&l);
+    }
+    row.add_widget(&t);
+    if x.installed {
+        let b = Badge::new(&tr("Installée"), Tone::Success);
+        b.set_valign(Align::Center);
+        row.add_widget(&b);
+        return row;
+    }
+    let add = PushButton::new(&tr("Installer"));
+    add.set_style(ButtonStyle::Tonal);
+    add.set_valign(Align::Center);
+    add.set_enabled(why.is_none());
+    let (h, l, version) = (host.clone(), list.clone(), x.version);
+    add.clicked().connect(move |_| {
+        let (h, l, version) = (h.clone(), l.clone(), version.clone());
+        ui::confirm(
+            &tr1("Installer PluginEngine {0} ?", &version),
+            &tr("Les plugins redémarrent. Si l'un d'eux ne repart pas, la version actuelle est remise."),
+            &tr("Installer"),
+            false,
+            move || {
+                let (h, l, v) = (h.clone(), l.clone(), version.clone());
+                call(
+                    move |a| a.send_q::<Value, Engine>("POST", "/plugin-engine/install", &[("version", v)], None),
+                    move |e| show_engine(&h, &l, e),
+                );
+            },
+        );
+    });
+    row.add_widget(&add);
+    row
+}
+
 fn show_engine(host: &VBoxLayout, list: &VBoxLayout, e: Engine) {
     host.clear();
     let (card, v) = ui::panel("PluginEngine");
@@ -243,6 +353,20 @@ fn show_engine(host: &VBoxLayout, list: &VBoxLayout, e: Engine) {
         v.add_widget(&row);
         if let Some(m) = &e.error {
             v.add_widget(&ui::message("", m, Tone::Error));
+        }
+        if e.allowed && has("plugin-engine-versions") {
+            let versions = VBoxLayout::with_spacing(10);
+            let choose = PushButton::new(&tr("Choisir une version"));
+            choose.set_style(ButtonStyle::Flat);
+            choose.set_halign(Align::Start);
+            v.add_widget(&choose);
+            v.add_widget(&versions);
+            let (h, l) = (host.clone(), list.clone());
+            let b = choose.clone();
+            choose.clicked().connect(move |_| {
+                b.set_visible(false);
+                show_versions(&versions, &h, &l);
+            });
         }
     }
     host.add_widget(&card);

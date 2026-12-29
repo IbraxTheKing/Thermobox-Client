@@ -111,6 +111,33 @@ pub fn decimal() -> char {
 
 /// Textes propres au client natif (absents du catalogue Angular).
 const EXTRA: &[(&str, &str)] = &[
+    // 27.1 : réseau local, HTTPS, versions de PluginEngine
+    ("Compare l'empreinte du certificat pour continuer.", "Compare the fingerprint of the certificate to go on."),
+    ("Sur ce réseau", "On this network"),
+    ("Chercher sur le réseau", "Search the network"),
+    ("Recherche sur le réseau…", "Searching the network…"),
+    ("Aucun serveur ThermoBox trouvé. Vérifie que cet appareil est sur le même réseau que lui.", "No ThermoBox server found. Check that this device is on the same network."),
+    ("HTTPS en plus de HTTP", "HTTPS as well as HTTP"),
+    ("Chiffre les échanges, mots de passe compris, sur le port {0}. HTTP continue de répondre.", "Encrypts everything sent, passwords included, on port {0}. HTTP goes on answering."),
+    ("Réglé sur la machine du serveur (THERMOBOX_HTTPS).", "Set on the machine of the server (THERMOBOX_HTTPS)."),
+    ("HTTPS n'a pas démarré", "HTTPS did not start"),
+    ("Le serveur a créé son certificat : chaque appareil demande une fois de comparer cette empreinte.", "The server made its own certificate: each device asks once to compare this fingerprint."),
+    ("Empreinte du certificat (SHA-256)", "Fingerprint of the certificate (SHA-256)"),
+    ("Valable jusqu'au {0}", "Valid until {0}"),
+    ("HTTPS activé", "HTTPS turned on"),
+    ("HTTPS désactivé", "HTTPS turned off"),
+    ("a activé HTTPS", "turned HTTPS on"),
+    ("a désactivé HTTPS", "turned HTTPS off"),
+    ("Recherche des versions…", "Looking for versions…"),
+    ("Aucune version publiée pour l'instant.", "No version published yet."),
+    ("celle du serveur", "the server's"),
+    ("préversion", "prerelease"),
+    ("Incompatible avec {0} : mets ce plugin à jour ou désactive-le d'abord.", "Not compatible with {0}: update or turn off this plugin first."),
+    ("Demande un serveur ThermoBox plus récent.", "Needs a newer ThermoBox server."),
+    ("Installer PluginEngine {0} ?", "Install PluginEngine {0}?"),
+    ("Les plugins redémarrent. Si l'un d'eux ne repart pas, la version actuelle est remise.", "The plugins restart. If one of them does not start again, the current version is put back."),
+    ("Installée", "Installed"),
+    ("Choisir une version", "Choose a version"),
     // Application de téléphone (mobile/)
     ("Baisser la consigne", "Lower the setpoint"),
     ("Augmenter la consigne", "Raise the setpoint"),

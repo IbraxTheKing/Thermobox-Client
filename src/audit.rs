@@ -27,6 +27,10 @@ pub fn describe(e: &crate::api::models::AuditEntry) -> String {
         "rule" => format!("{verb} {} {name}", tr("la règle")),
         "logo" => tr("a changé le logo du serveur"),
         "limits" => tr("a changé les températures acceptées"),
+        "https" => match changes.get("enabled").or(e.details.as_ref().and_then(|d| d.get("enabled"))).and_then(|v| v.as_bool()) {
+            Some(false) => tr("a désactivé HTTPS"),
+            _ => tr("a activé HTTPS"),
+        },
         "name" => tr("a changé le nom du serveur"),
         "style" => tr("a changé le style"),
         "update" => tr1("a lancé l'installation de {0}", &name),
