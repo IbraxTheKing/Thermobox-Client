@@ -2,6 +2,7 @@
 # The app and the demo server (demo/, a checkout of Thermobox-Ng-Client), on the device seen by adb.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+(cd demo && npm install --no-save --no-package-lock --ignore-scripts --prefix mock fflate >/dev/null)
 node demo/mock/demo-server.mjs > demo.log 2>&1 &
 trap 'tail -20 demo.log; kill %1 || true' EXIT
 for _ in $(seq 1 30); do curl -sf http://localhost:8080/api/v2/server >/dev/null && break; sleep 1; done
