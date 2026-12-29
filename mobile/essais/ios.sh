@@ -17,6 +17,26 @@ xcrun simctl boot "$device" || true
 xcrun simctl bootstatus "$device" -b >/dev/null
 xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 || true
 
+# A plain picture under the status bar: the launch screen, still there.
+blank() {
+    sips -c 400 400 -Z 40 -s format bmp "$1" --out /tmp/centre.bmp >/dev/null
+    python3 -c "import sys; d=open('/tmp/centre.bmp','rb').read()[200:]; sys.exit(0 if len(set(d)) < 6 else 1)"
+}
+
+# Slow, or blocked? What the app is doing, then a second look.
+stuck() {
+    local pid
+    pid=$(xcrun simctl spawn "$device" launchctl list | awk -v id="$id" '$3 ~ id { print $1; exit }')
+    echo "::group::$1: still blank, process $pid"
+    sample "$pid" 2 -mayDie 2>/dev/null | head -150 || true
+    cat "$out/$1.log"
+    echo "::endgroup::"
+    sleep 15
+    xcrun simctl io "$device" screenshot "$out/$1.png" >/dev/null 2>&1
+    if blank "$out/$1.png"; then echo "::error::$1: blocked at launch"; return 1; fi
+    echo "::warning::$1: slow to appear"
+}
+
 shot() { # name, seconds to wait, arguments of the app
     local name=$1 wait=$2
     shift 2
@@ -24,6 +44,7 @@ shot() { # name, seconds to wait, arguments of the app
     xcrun simctl launch --stdout="$PWD/$out/$name.log" --stderr="$PWD/$out/$name.log" "$device" $id "$@" >/dev/null
     sleep "$wait"
     xcrun simctl io "$device" screenshot "$out/$name.png" >/dev/null 2>&1
+    if blank "$out/$name.png"; then stuck "$name" || return 1; fi
     # Still there? A panic closes it.
     xcrun simctl spawn "$device" launchctl list | grep "$id" >/dev/null || { echo "::error::$name: the app closed"; cat "$out/$name.log"; return 1; }
 }
@@ -88,4 +109,9 @@ if [[ $device == iPad* ]]; then
     shot 8-apercu-paysage 10 "${fr[@]}" || failed=1
     shot 9-salle-paysage 10 --room "$photo" "${fr[@]}" || failed=1
 fi
+# Launched again and again: a start must never block.
+for i in $(seq 1 12); do
+    shot "lancement-$i" 5 --room "$photo" "${fr[@]}" || failed=1
+done
+rm -f "$out"/lancement-*
 exit "${failed:-0}"
