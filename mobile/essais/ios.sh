@@ -10,7 +10,7 @@ mkdir -p "$out"
 root=$(cd "$(dirname "$0")/../.." && pwd)
 (cd "$root/demo" && npm install --no-save --no-package-lock --ignore-scripts --prefix mock fflate >/dev/null)
 node "$root/demo/mock/demo-server.mjs" >"$out/demo.log" 2>&1 &
-trap 'kill %1 || true' EXIT
+trap 'kill %1 || true; xcrun simctl shutdown "$device" || true' EXIT
 for _ in $(seq 1 30); do curl -sf $base/api/v2/server >/dev/null && break; sleep 1; done
 
 xcrun simctl boot "$device" || true
@@ -62,6 +62,9 @@ pick = lambda photo: next((str(n["id"]) for n in rooms if bool(n.get("image")) =
 pathlib.Path("/tmp/salles").write_text(pick(True) + " " + pick(False) + "\n")
 PY
 read -r photo plain </tmp/salles
+shot 1-guide 10 "${fr[@]}" || failed=1
+# Then without the guide, which opens once per account.
+echo "{\"guided\": [\"$base/api|admin@1\"]}" >"$data/Library/Application Support/ThermoBox/preferences.json"
 for look in light dark; do
     xcrun simctl ui "$device" appearance $look
     shot "2-apercu-$look" 10 "${fr[@]}" || failed=1

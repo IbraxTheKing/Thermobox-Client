@@ -30,22 +30,19 @@ env:
   CARGO_NET_GIT_FETCH_WITH_CLI: true
 
 jobs:
-  simulator:
-    name: ${{ matrix.device }}
-    if: ${{ !inputs.tag }}
+  # One job, one after the other: GitHub gives few Macs, and drops a job that waits 15 minutes.
+  app:
+    name: iPhone, iPad, IPA
     runs-on: macos-26
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - device: iPhone 17
-            name: iphone
-          - device: iPad Air 11-inch (M4)
-            name: ipad
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.sha }}
       - uses: actions/checkout@v4
+        if: ${{ !inputs.tag }}
         with:
           repository: IbraxTheKing/Thermobox-Ng-Client   # its demo server
           ref: dev
@@ -55,48 +52,37 @@ jobs:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-ios-sim
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ios-sim
-      - name: App
-        run: mobile/ios/assembler.sh aarch64-apple-ios-sim out
-      - name: Use the app
-        run: mobile/essais/ios.sh out/ThermoBox.app "${{ matrix.device }}" captures
-      # The same pictures, small, in the log: readable where the artifacts cannot be downloaded
-      - name: Pictures, as text
-        if: always()
-        run: |
-          for f in captures/*.png; do
-            sips -Z 1100 -s format jpeg -s formatOptions 65 "$f" --out "$f.jpg" >/dev/null
-            base64 -i "$f.jpg" | fold -w 4000 | sed "s/^/IMAGE $(basename "$f" .png) /"
-            rm "$f.jpg"
-          done
-          head -c 3000 captures/*.log || true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ios-captures-${{ matrix.name }}
-          path: captures/
-          retention-days: 14
-
-  ipa:
-    name: IPA (not signed)
-    runs-on: macos-26
-    timeout-minutes: 45
-    env:
-      TAG: ${{ inputs.tag }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.tag || github.sha }}
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios
+          targets: aarch64-apple-ios-sim, aarch64-apple-ios
       - uses: Swatinem/rust-cache@v2
         with:
           key: ios
-      - name: IPA
+      - name: App for the simulator
+        if: ${{ !inputs.tag }}
+        run: mobile/ios/assembler.sh aarch64-apple-ios-sim out
+      - name: Use it on an iPhone
+        if: ${{ !inputs.tag }}
+        run: mobile/essais/ios.sh out/ThermoBox.app "iPhone 17" captures/iphone
+      - name: Use it on an iPad
+        if: ${{ !inputs.tag && !cancelled() }}
+        run: mobile/essais/ios.sh out/ThermoBox.app "iPad Air 11-inch (M4)" captures/ipad
+      # The same pictures, small, in the log: readable where the artifacts cannot be downloaded
+      - name: Pictures, as text
+        if: ${{ !inputs.tag && !cancelled() }}
+        run: |
+          for f in captures/*/*.png; do
+            sips -Z 1100 -s format jpeg -s formatOptions 65 "$f" --out "$f.jpg" >/dev/null
+            base64 -i "$f.jpg" | fold -w 4000 | sed "s/^/IMAGE $(basename "$(dirname "$f")")_$(basename "$f" .png) /"
+            rm "$f.jpg"
+          done
+          tail -n 20 captures/*/*.log || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.tag && !cancelled() }}
+        with:
+          name: ios-captures
+          path: captures/
+          retention-days: 14
+      - name: IPA (not signed)
+        if: ${{ !cancelled() }}
         run: |
           version="${TAG#v}"; version="${version:-0.0.0-dev.$GITHUB_RUN_NUMBER}"
           if [ -n "$TAG" ]; then export THERMOBOX_VERSION="$version"; fi

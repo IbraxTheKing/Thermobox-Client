@@ -232,10 +232,17 @@ impl Overview {
             let flow = FlowLayout::new();
             flow.set_spacing(SPACING);
             flow.set_item_width(width);
+            // iOS étire une rangée incomplète : des places vides gardent la taille.
+            let empty = if IOS { (columns - rooms.len().min(left) as i32).max(0) } else { 0 };
             for r in rooms.into_iter().take(left) {
                 left -= 1;
                 at += 1;
                 flow.add_widget(&self.tile(r, width, columns == 1, at));
+            }
+            for _ in 0..empty {
+                let v = VBoxLayout::new();
+                v.set_minimum_size(width, 1);
+                flow.add_widget(&v);
             }
             self.list.add_widget(&flow);
         }

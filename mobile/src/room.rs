@@ -35,6 +35,8 @@ struct RoomPage {
     /// Sous le cadran. iOS : hors de la photo, où `top` est posé.
     below: VBoxLayout,
     state: Cell<RoomState>,
+    /// Photo et état affichés : la page n'est refaite que s'ils changent.
+    shown: Cell<Option<(Option<i64>, RoomState)>>,
     inside: VBoxLayout,
     log: VBoxLayout,
     chart: LineChart,
@@ -76,6 +78,7 @@ impl RoomPage {
             top,
             below,
             state: Cell::new(RoomState::Unknown),
+            shown: Cell::new(None),
             inside: VBoxLayout::with_spacing(8),
             log: VBoxLayout::with_spacing(8),
             chart: LineChart::new(210),
@@ -95,7 +98,11 @@ impl RoomPage {
         body.add_widget(&me.inside);
         body.add_widget(&me.log);
         let m = me.clone();
-        own(&root, app().tree_changed.connect(move |_| m.load()));
+        own(&root, app().tree_changed.connect(move |_| {
+            // Page ouverte avant que l'arbre soit là : ses actions et sa photo
+            m.actions();
+            m.load()
+        }));
         me.actions();
         me.load();
         me.load_history();
@@ -135,6 +142,10 @@ impl RoomPage {
     }
 
     fn show_photo(&self, version: Option<i64>) {
+        let shown = Some((version, self.state.get()));
+        if self.shown.replace(shown) == shown {
+            return;
+        }
         if IOS {
             return glass::backdrop(&self.photo, self.id, version, self.state.get());
         }
