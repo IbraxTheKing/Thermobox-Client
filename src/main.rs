@@ -22,6 +22,7 @@ mod notify;
 mod pages;
 mod plugins;
 mod store;
+mod table;
 mod theme;
 mod ui;
 mod update;

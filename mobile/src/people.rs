@@ -20,6 +20,7 @@ use crate::{format, ui};
 pub struct People {
     users: Rc<RefCell<Vec<User>>>,
     groups: Rc<RefCell<Vec<Team>>>,
+    loaded: Rc<Cell<bool>>,
 }
 
 pub fn register(nav: &Navigator) {
@@ -40,7 +41,7 @@ fn full_name(u: &User) -> String {
 
 impl People {
     pub fn load(&self, done: impl FnOnce() + 'static) {
-        let (users, groups) = (self.users.clone(), self.groups.clone());
+        let (users, groups, loaded) = (self.users.clone(), self.groups.clone(), self.loaded.clone());
         let admin = app().session().is_some_and(|s| s.admin());
         call(
             move |a| Ok((a.get::<Vec<User>>("/users", &[])?, if admin { a.get::<Vec<Team>>("/groups", &[])? } else { Vec::new() })),
@@ -49,9 +50,16 @@ impl People {
                 g.sort_by(|a, b| format::cmp_names(&a.name, &b.name));
                 *users.borrow_mut() = u;
                 *groups.borrow_mut() = g;
+                loaded.set(true);
                 done();
             },
         );
+    }
+
+    /// Nombre de comptes et de groupes, une fois lus.
+    pub fn counts(&self) -> (Option<usize>, Option<usize>) {
+        let known = |n: usize| self.loaded.get().then_some(n);
+        (known(self.users.borrow().len()), known(self.groups.borrow().len()))
     }
 
     pub fn user_rows(&self) -> Vec<(i64, ListItem)> {

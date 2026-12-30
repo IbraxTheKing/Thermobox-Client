@@ -1,9 +1,8 @@
-//! Gérer — `pages/management/` : le tableau des éléments (consignes en
-//! série, sélection, déplacement, suppression) et, pour un administrateur,
-//! les accès : utilisateurs (rôle, accès, groupes, mot de passe
-//! provisoire, import d'un fichier) et groupes.
+//! Gérer : les salles et les boîtiers et, pour un administrateur, les
+//! utilisateurs (rôle, accès, groupes, mot de passe provisoire, import d'un
+//! fichier) et les groupes. Les quatre listes ont la même forme (`table.rs`).
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -21,19 +20,39 @@ use crate::i18n::{tr, tr1, tr2};
 use crate::model::Index;
 use crate::pages::rooms::element_dialog;
 use crate::pages::room::setpoint_bounds;
+use crate::table::{self, column, item, Cell, Column, Row, MEDIUM, WIDE};
 use crate::ui;
 
-/// Lignes par page du tableau (client Tauri : 50).
-const PER_PAGE: usize = 50;
+/// Les quatre listes ; un gestionnaire n'a que les deux premières.
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Rooms,
+    Devices,
+    Users,
+    Groups,
+}
+
+const TABS: [Tab; 4] = [Tab::Rooms, Tab::Devices, Tab::Users, Tab::Groups];
+
+/// Ce qu'on garde des salles et des boîtiers.
+#[derive(Clone, Copy, PartialEq)]
+enum Keep {
+    State(RoomState),
+    /// Loin de sa consigne.
+    ToHandle,
+    OwnSetpoint,
+    Inherited,
+    NoSetpoint,
+    /// Boîtier rattaché à rien.
+    Loose,
+}
 
 #[derive(Default)]
-struct RoomFilters {
-    search: String,
+struct Filters {
     kind: Option<RoomKind>,
     building: Option<i64>,
-    state: Option<RoomState>,
-    setpoint: Option<&'static str>,
-    to_handle: bool,
+    keep: Option<Keep>,
+    role: Option<UserRole>,
 }
 
 pub struct Management {
@@ -41,25 +60,31 @@ pub struct Management {
     _view: View,
     tabs: SegmentedControl,
     actions: HBoxLayout,
-    body: VBoxLayout,
-    tab: Cell<u8>,
-    // Salles
-    filters: RefCell<RoomFilters>,
-    selection: RefCell<BTreeSet<i64>>,
-    /// Page du tableau affichée (0 : la première).
-    shown: Cell<usize>,
-    // Accès
-    view: Cell<u8>,
+    /// Recherche et filtres (refaits quand on change d'onglet).
+    top: VBoxLayout,
+    /// Le nombre de lignes et les filtres, ou ce qu'on fait de la sélection :
+    /// à la même place, pour que la liste ne bouge pas.
+    bar: RefCell<Option<Bar>>,
+    list: VBoxLayout,
+    tab: std::cell::Cell<Tab>,
+    search: RefCell<String>,
+    filters: RefCell<Filters>,
+    /// Page affichée (0 : la première).
+    shown: std::cell::Cell<usize>,
+    selection: Rc<RefCell<BTreeSet<i64>>>,
+    user_selection: Rc<RefCell<BTreeSet<i64>>>,
     users: RefCell<Vec<User>>,
+    /// Lus pour les seuls utilisateurs affichés.
     accesses: RefCell<HashMap<i64, Access>>,
+    asked: RefCell<HashSet<i64>>,
     groups: RefCell<Vec<Group>>,
-    user_search: RefCell<String>,
-    roles: RefCell<HashSet<UserRole>>,
-    user_selection: RefCell<BTreeSet<i64>>,
-    loaded: Cell<bool>,
-    search_box: RefCell<Option<LineEdit>>,
-    /// Une consigne est en cours de saisie : l'actualisation attend.
-    editing: Cell<bool>,
+    loaded: std::cell::Cell<bool>,
+}
+
+struct Bar {
+    filters: HBoxLayout,
+    count: Label,
+    chosen: HBoxLayout,
 }
 
 thread_local! {
@@ -76,65 +101,79 @@ pub fn build() {
     let actions: HBoxLayout = view.get("actions");
     let tabs: SegmentedControl = view.get("tabs");
     let body: VBoxLayout = view.get("body");
+    let (top, list) = (VBoxLayout::with_spacing(10), VBoxLayout::with_spacing(10));
+    body.add_widget(&top);
+    body.add_widget(&list);
     let me = Rc::new(Management {
         root,
         _view: view,
         tabs,
         actions,
-        body,
-        tab: Cell::new(0),
-        filters: RefCell::new(RoomFilters::default()),
-        selection: RefCell::new(BTreeSet::new()),
-        shown: Cell::new(0),
-        view: Cell::new(0),
-        users: RefCell::new(Vec::new()),
-        accesses: RefCell::new(HashMap::new()),
-        groups: RefCell::new(Vec::new()),
-        user_search: RefCell::new(String::new()),
-        roles: RefCell::new(HashSet::new()),
-        user_selection: RefCell::new(BTreeSet::new()),
-        loaded: Cell::new(false),
-        search_box: RefCell::new(None),
-        editing: Cell::new(false),
+        top,
+        bar: RefCell::new(None),
+        list,
+        tab: std::cell::Cell::new(Tab::Rooms),
+        search: RefCell::default(),
+        filters: RefCell::default(),
+        shown: std::cell::Cell::new(0),
+        selection: Rc::default(),
+        user_selection: Rc::default(),
+        users: RefCell::default(),
+        accesses: RefCell::default(),
+        asked: RefCell::default(),
+        groups: RefCell::default(),
+        loaded: std::cell::Cell::new(false),
     });
     PAGE.with(|p| *p.borrow_mut() = Some(me.clone()));
     me.tabs.current_index_changed().connect(|i| {
         let p = page();
-        p.tab.set(i.unwrap_or(0) as u8);
-        p.render();
-        if p.tab.get() == 1 {
-            p.load_access();
+        let t = TABS[i.unwrap_or(0).min(3)];
+        if p.tab.replace(t) != t {
+            p.search.borrow_mut().clear();
+            *p.filters.borrow_mut() = Filters::default();
+            p.shown.set(0);
+            p.render();
+            Animation::new(&p.list).duration(durations::FAST).opacity(0.0, 1.0).start();
+        }
+    });
+    table::follow(&app().win, || {
+        let me = page();
+        if me.bar.borrow().is_some() {
+            me.render_list();
         }
     });
     app().register("management", &tr("Gérer"), &me.root, me.clone());
 }
 
+fn admin() -> bool {
+    app().session().is_some_and(|s| s.admin())
+}
+
 impl Page for Management {
     fn show(&self, arg: Option<i64>) {
-        let admin = app().session().map(|s| s.admin()).unwrap_or(false);
-        self.tabs.set_visible(admin);
-        if !admin {
-            self.tab.set(0);
-        }
+        let names = [tr("Salles"), tr("Boîtiers"), tr("Utilisateurs"), tr("Groupes")];
+        let n = if admin() { 4 } else { 2 };
+        self.tabs.set_items(&names[..n].iter().map(String::as_str).collect::<Vec<_>>());
         if let Some(t) = arg {
-            self.tab.set(t as u8);
-            self.tabs.set_current_index(Some(t as usize));
+            self.tab.set(TABS[(t.max(0) as usize).min(3)]);
         }
+        let i = TABS.iter().position(|t| *t == self.tab.get()).filter(|i| *i < n).unwrap_or(0);
+        self.tab.set(TABS[i]);
+        self.tabs.set_current_index(Some(i));
+        self.accesses.borrow_mut().clear();
+        self.asked.borrow_mut().clear();
         self.render();
-        if self.tab.get() == 1 {
+        if self.people() {
             self.load_access();
         }
     }
     fn refresh(&self) {
-        // Le tableau suit l'arbre ; ne pas reconstruire pendant la saisie.
-        if self.tab.get() == 0 {
-            if self.editing.get() {
-                return;
-            }
-            if ROOMS_TABLE.with(|t| t.borrow().is_some()) {
-                self.render_rooms_table();
-            } else {
+        // Salles et boîtiers suivent l'arbre.
+        if !self.people() {
+            if self.bar.borrow().is_none() {
                 self.render();
+            } else {
+                self.render_list();
             }
         }
     }
@@ -143,133 +182,239 @@ impl Page for Management {
     }
 }
 
+/// Une liste de choix de largeur fixe, qui change un filtre.
+fn choice<T: Copy + PartialEq + 'static>(options: Vec<(Option<T>, String)>, now: Option<T>, name: &str, set: impl Fn(&mut Filters, Option<T>) + 'static) -> ComboBox {
+    let c = ComboBox::new(&options.iter().map(|o| o.1.as_str()).collect::<Vec<_>>());
+    c.set_current_index(options.iter().position(|o| o.0 == now).or(Some(0)));
+    c.set_fixed_width(150);
+    c.set_accessible_name(name);
+    c.current_index_changed().connect(move |i| {
+        let p = page();
+        set(&mut p.filters.borrow_mut(), i.and_then(|i| options.get(i)).and_then(|o| o.0));
+        p.shown.set(0);
+        p.render_list();
+    });
+    c
+}
+
 impl Management {
-    fn render(&self) {
-        self.actions.clear();
-        self.body.clear();
-        ROOMS_TABLE.with(|t| *t.borrow_mut() = None);
-        ACCESS_LIST.with(|t| *t.borrow_mut() = None);
-        let admin = app().session().map(|s| s.admin()).unwrap_or(false);
-        if self.tab.get() == 0 {
-            if admin {
-                let b = ui::button(StandardIcon::Add, &tr("Nouvel élément"), ButtonStyle::Accent);
-                b.clicked().connect(|_| element_dialog(None, None, None));
-                self.actions.add_widget(&b);
-            }
-            self.render_rooms();
-        } else {
-            let imp = ui::button(StandardIcon::Import, &tr("Importer"), ButtonStyle::Tonal);
-            imp.set_tool_tip(&tr("Importer des utilisateurs d'un fichier Excel ou CSV"));
-            imp.clicked().connect(|_| import_dialog());
-            self.actions.add_widget(&imp);
-            let g = ui::button(StandardIcon::Users, &tr("Nouveau groupe"), ButtonStyle::Tonal);
-            g.clicked().connect(|_| group_dialog(None, Vec::new()));
-            self.actions.add_widget(&g);
-            let u = ui::button(StandardIcon::AddUser, &tr("Nouvel utilisateur"), ButtonStyle::Accent);
-            u.clicked().connect(|_| user_dialog(None));
-            self.actions.add_widget(&u);
-            self.render_access();
-        }
-        Animation::new(&self.body).duration(durations::FAST).opacity(0.0, 1.0).translate((0.0, 8.0), (0.0, 0.0)).start();
+    fn people(&self) -> bool {
+        matches!(self.tab.get(), Tab::Users | Tab::Groups)
     }
 
-    // ── Salles ──────────────────────────────────────────────────────────
+    /// Ce qui est coché dans l'onglet affiché.
+    fn chosen(&self) -> &Rc<RefCell<BTreeSet<i64>>> {
+        if self.people() {
+            &self.user_selection
+        } else {
+            &self.selection
+        }
+    }
 
-    fn render_rooms(&self) {
-        let a = app();
-        let Some(tree) = a.tree() else {
-            self.body.add_widget(&ui::loading(&tr("Chargement…")));
-            return;
-        };
-        let ix = Index::new(&tree);
-        let bar = HBoxLayout::with_spacing(8);
+    fn unselect(&self) {
+        self.chosen().borrow_mut().clear();
+        self.render_list();
+    }
+
+    /// Tout l'onglet : boutons, recherche, filtres, liste.
+    fn render(&self) {
+        let tab = self.tab.get();
+        self.actions.clear();
+        self.top.clear();
+        *self.bar.borrow_mut() = None;
+        if admin() {
+            let add = |icon, text: &str, style, f: fn()| {
+                let b = ui::button(icon, text, style);
+                b.clicked().connect(move |_| f());
+                self.actions.add_widget(&b);
+                b
+            };
+            match tab {
+                Tab::Rooms => {
+                    add(StandardIcon::Add, &tr("Nouvel élément"), ButtonStyle::Accent, || element_dialog(None, None, None));
+                }
+                Tab::Devices => {}
+                Tab::Users => {
+                    let b = add(StandardIcon::Import, &tr("Importer"), ButtonStyle::Tonal, import_dialog);
+                    b.set_tool_tip(&tr("Importer des utilisateurs d'un fichier Excel ou CSV"));
+                    add(StandardIcon::AddUser, &tr("Nouvel utilisateur"), ButtonStyle::Accent, || user_dialog(None));
+                }
+                Tab::Groups => {
+                    add(StandardIcon::Add, &tr("Nouveau groupe"), ButtonStyle::Accent, || group_dialog(None, Vec::new()));
+                }
+            }
+        }
         let search = LineEdit::search();
-        search.set_placeholder_text(&tr("Rechercher un élément ou un emplacement…"));
-        search.set_text(self.filters.borrow().search.clone());
-        search.set_hexpand(true);
+        search.set_placeholder_text(&match tab {
+            Tab::Rooms => tr("Rechercher un bâtiment, un étage, une salle…"),
+            Tab::Devices => tr("Rechercher un boîtier ou sa salle…"),
+            Tab::Users => tr("Rechercher un utilisateur…"),
+            Tab::Groups => tr("Rechercher un groupe ou un membre…"),
+        });
+        search.set_text(self.search.borrow().clone());
         search.text_changed().connect(|t| {
             let p = page();
-            p.filters.borrow_mut().search = t.clone();
+            *p.search.borrow_mut() = t.clone();
             p.shown.set(0);
-            p.render_rooms_table();
+            p.render_list();
         });
-        bar.add_widget(&search);
-        // Bâtiment
-        let mut bids: Vec<Option<i64>> = vec![None];
-        let mut bnames = vec![tr("Tous les bâtiments")];
-        for b in ix.buildings() {
-            bids.push(Some(b.id));
-            bnames.push(b.name());
-        }
-        let building = ComboBox::new(&bnames.iter().map(String::as_str).collect::<Vec<_>>());
-        building.set_current_index(bids.iter().position(|x| *x == self.filters.borrow().building).or(Some(0)));
-        building.current_index_changed().connect(move |i| {
-            let p = page();
-            p.filters.borrow_mut().building = i.and_then(|i| bids.get(i).copied().flatten());
-            p.render_rooms_table();
-        });
-        bar.add_widget(&building);
-        // État
-        let states = [None, Some(RoomState::Stable), Some(RoomState::Heating), Some(RoomState::TooHot), Some(RoomState::Unknown)];
-        let state = ComboBox::new(&[&tr("Tous les états"), &RoomState::Stable.label(), &RoomState::Heating.label(), &RoomState::TooHot.label(), &RoomState::Unknown.label()]);
-        state.set_current_index(states.iter().position(|s| *s == self.filters.borrow().state).or(Some(0)));
-        state.current_index_changed().connect(move |i| {
-            let p = page();
-            p.filters.borrow_mut().state = i.and_then(|i| states.get(i).copied().flatten());
-            p.render_rooms_table();
-        });
-        bar.add_widget(&state);
-        // Consigne
-        let sps: [Option<&'static str>; 4] = [None, Some("own"), Some("inherited"), Some("none")];
-        let sp = ComboBox::new(&[&tr("Toutes les consignes"), &tr("Propre à l'élément"), &tr("Héritée"), &tr("Aucune")]);
-        sp.set_current_index(sps.iter().position(|s| *s == self.filters.borrow().setpoint).or(Some(0)));
-        sp.current_index_changed().connect(move |i| {
-            let p = page();
-            p.filters.borrow_mut().setpoint = i.and_then(|i| sps.get(i).copied().flatten());
-            p.render_rooms_table();
-        });
-        bar.add_widget(&sp);
-        self.body.add_widget(&bar);
+        self.top.add_widget(&search);
 
-        let chips = HBoxLayout::with_spacing(8);
-        let kinds = [None, Some(RoomKind::Building), Some(RoomKind::Floor), Some(RoomKind::Room), Some(RoomKind::Device)];
-        let mut labels = vec![tr("Tout")];
-        for k in kinds.iter().flatten() {
-            let n = tree.nodes.iter().filter(|n| n.kind == *k).count();
-            labels.push(format!("{} {n}", k.label()));
+        // Une ligne de hauteur constante
+        let line = HBoxLayout::with_spacing(8);
+        line.set_minimum_size(0, 40);
+        let count = ui::text("", "dim");
+        count.set_word_wrap(false);
+        count.set_hexpand(true);
+        count.set_valign(Align::Center);
+        let filters = HBoxLayout::with_spacing(8);
+        filters.set_hexpand(true);
+        filters.set_valign(Align::Center);
+        filters.add_widget(&count);
+        let f = self.filters.borrow();
+        if !self.people() {
+            let tree = app().tree().unwrap_or_default();
+            if tab == Tab::Rooms {
+                let mut kinds = vec![(None, tr("Tous les types"))];
+                kinds.extend([RoomKind::Building, RoomKind::Floor, RoomKind::Room].map(|k| (Some(k), k.label())));
+                filters.add_widget(&choice(kinds, f.kind, &tr("Type"), |f, v| f.kind = v));
+            }
+            let mut places = vec![(None, tr("Tous les bâtiments"))];
+            places.extend(Index::new(&tree).buildings().into_iter().map(|b| (Some(b.id), b.name())));
+            filters.add_widget(&choice(places, f.building, &tr("Bâtiment"), |f, v| f.building = v));
+            let mut keep = vec![(None, if tab == Tab::Rooms { tr("Tous les états") } else { tr("Tous les boîtiers") })];
+            if tab == Tab::Rooms {
+                keep.push((Some(Keep::ToHandle), tr("Loin de la consigne")));
+                keep.extend([RoomState::Stable, RoomState::Heating, RoomState::TooHot, RoomState::Unknown].map(|s| (Some(Keep::State(s)), s.label())));
+                keep.push((Some(Keep::OwnSetpoint), tr("Consigne propre")));
+                keep.push((Some(Keep::Inherited), tr("Consigne héritée")));
+                keep.push((Some(Keep::NoSetpoint), tr("Sans consigne")));
+            } else {
+                keep.push((Some(Keep::Loose), tr("Non rattachés")));
+            }
+            filters.add_widget(&choice(keep, f.keep, &tr("État"), |f, v| f.keep = v));
+        } else if tab == Tab::Users {
+            let mut roles = vec![(None, tr("Tous les rôles"))];
+            roles.extend(UserRole::ALL.map(|r| (Some(r), r.label())));
+            filters.add_widget(&choice(roles, f.role, &tr("Rôle"), |f, v| f.role = v));
         }
-        let kind = SegmentedControl::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
-        kind.set_current_index(kinds.iter().position(|k| *k == self.filters.borrow().kind).or(Some(0)));
-        kind.current_index_changed().connect(move |i| {
-            let p = page();
-            p.filters.borrow_mut().kind = i.and_then(|i| kinds.get(i).copied().flatten());
-            p.render_rooms_table();
-        });
-        chips.add_widget(&kind);
-        let off = tree.nodes.iter().filter(|n| n.kind == RoomKind::Room && RoomState::of(n.temperature, n.setpoint_value()).off_setpoint()).count();
-        let handle = PushButton::new(&tr1("À traiter {0}", off));
-        handle.set_style(if self.filters.borrow().to_handle { ButtonStyle::Accent } else { ButtonStyle::Tonal });
-        handle.set_tool_tip(&tr("Les salles loin de leur consigne"));
-        handle.clicked().connect(|_| {
-            let p = page();
-            let v = !p.filters.borrow().to_handle;
-            p.filters.borrow_mut().to_handle = v;
-            p.render();
-        });
-        chips.add_widget(&handle);
-        self.body.add_widget(&chips);
-
-        let table = VBoxLayout::with_spacing(0);
-        self.body.add_widget(&table);
-        ROOMS_TABLE.with(|t| *t.borrow_mut() = Some(table));
-        self.render_rooms_table();
+        drop(f);
+        line.add_widget(&filters);
+        let chosen = HBoxLayout::with_spacing(8);
+        chosen.set_hexpand(true);
+        chosen.set_valign(Align::Center);
+        chosen.set_visible(false);
+        line.add_widget(&chosen);
+        self.top.add_widget(&line);
+        *self.bar.borrow_mut() = Some(Bar { filters, count, chosen });
+        self.render_list();
+        if self.people() && !self.loaded.get() {
+            self.load_access();
+        }
     }
 
-    fn visible_nodes(&self) -> Vec<Node> {
-        let Some(tree) = app().tree() else { return Vec::new() };
-        let ix = Index::new(&tree);
-        let f = self.filters.borrow();
-        let mut out = Vec::new();
+    /// La liste seule, et la ligne au-dessus.
+    fn render_list(&self) {
+        self.list.clear();
+        let tab = self.tab.get();
+        if (self.people() && !self.loaded.get()) || (!self.people() && app().tree().is_none()) {
+            self.list.add_widget(&ui::loading(&tr("Chargement…")));
+            return;
+        }
+        let (first, columns, rows) = match tab {
+            Tab::Rooms => self.room_rows(),
+            Tab::Devices => self.device_rows(),
+            Tab::Users => self.user_rows(),
+            Tab::Groups => self.group_rows(),
+        };
+        self.render_bar(rows.len());
+        if rows.is_empty() {
+            let (icon, title, text) = match tab {
+                Tab::Rooms => (StandardIcon::Search, tr("Aucun élément ne correspond"), String::new()),
+                Tab::Devices => (StandardIcon::Wifi, tr("Aucun boîtier"), String::new()),
+                Tab::Users => (StandardIcon::Users, tr("Aucun utilisateur ne correspond"), String::new()),
+                Tab::Groups => (StandardIcon::Users, tr("Aucun groupe"), tr("Un groupe donne les mêmes accès à plusieurs personnes.")),
+            };
+            self.list.add_widget(&ui::empty_state(icon, &title, &text));
+            return;
+        }
+        let shown = self.shown.get().min((rows.len() - 1) / table::PER_PAGE);
+        self.shown.set(shown);
+        let ids: Vec<i64> = rows.iter().skip(shown * table::PER_PAGE).take(table::PER_PAGE).map(|r| r.id).collect();
+        self.list.add_widget(&table::table(&columns, rows, &first, self.chosen(), shown, || page().render_list(), |p| {
+            let me = page();
+            me.shown.set(p);
+            me.render_list();
+            me.root.scroll_to(0.0);
+        }));
+        if tab == Tab::Users {
+            self.load_shown_accesses(ids);
+        }
+    }
+
+    fn render_bar(&self, count: usize) {
+        let bar = self.bar.borrow();
+        let Some(b) = bar.as_ref() else { return };
+        b.count.set_text(&match self.tab.get() {
+            Tab::Rooms => format::plural(count, &tr("élément"), &tr("éléments")),
+            Tab::Devices => format::plural(count, &tr("boîtier"), &tr("boîtiers")),
+            Tab::Users => format::plural(count, &tr("utilisateur"), &tr("utilisateurs")),
+            Tab::Groups => format::plural(count, &tr("groupe"), &tr("groupes")),
+        });
+        // Ce qui n'existe plus n'est plus coché.
+        match self.people() {
+            true => {
+                let ids: HashSet<i64> = self.users.borrow().iter().filter_map(|u| u.id).collect();
+                self.user_selection.borrow_mut().retain(|i| ids.contains(i));
+            }
+            false => {
+                let ids: HashSet<i64> = app().tree().map(|t| t.nodes.iter().map(|n| n.id).collect()).unwrap_or_default();
+                self.selection.borrow_mut().retain(|i| ids.contains(i));
+            }
+        }
+        let n = self.chosen().borrow().len();
+        b.filters.set_visible(n == 0);
+        b.chosen.set_visible(n > 0);
+        b.chosen.clear();
+        if n == 0 {
+            return;
+        }
+        let l = Label::styled(&format::plural(n, &tr("sélectionné"), &tr("sélectionnés")), TextStyle::Strong);
+        l.set_hexpand(true);
+        l.set_valign(Align::Center);
+        b.chosen.add_widget(&l);
+        let add = |icon, text: &str, style, f: fn()| {
+            let w = ui::button(icon, text, style);
+            w.clicked().connect(move |_| f());
+            b.chosen.add_widget(&w);
+            w
+        };
+        if self.people() {
+            add(StandardIcon::Badge, &tr("Rôle"), ButtonStyle::Tonal, bulk_role);
+            let w = add(StandardIcon::Eye, &tr("Tout voir"), ButtonStyle::Tonal, || bulk_access(false));
+            w.set_tool_tip(&tr("Ils voient tout ThermoBox"));
+            let w = add(StandardIcon::EyeOff, &tr("Restreindre"), ButtonStyle::Tonal, || bulk_access(true));
+            w.set_tool_tip(&tr("Ils ne voient que leurs accès et ceux de leurs groupes"));
+            let w = add(StandardIcon::Users, &tr("Grouper"), ButtonStyle::Tonal, || group_dialog(None, page().user_selection.borrow().iter().copied().collect()));
+            w.set_tool_tip(&tr("Nouveau groupe avec eux"));
+        } else {
+            if self.tab.get() == Tab::Rooms {
+                add(StandardIcon::Sliders, &tr("Consigne"), ButtonStyle::Tonal, || bulk_setpoint(page().selection.borrow().iter().copied().collect()));
+            }
+            if admin() {
+                add(StandardIcon::Move, &tr("Déplacer"), ButtonStyle::Tonal, bulk_move);
+                add(StandardIcon::Delete, &tr("Supprimer"), ButtonStyle::Destructive, bulk_delete);
+            }
+        }
+        let close = ui::icon_button(StandardIcon::Close, &tr("Tout décocher"));
+        close.clicked().connect(|_| page().unselect());
+        b.chosen.add_widget(&close);
+    }
+
+    // ── Salles et boîtiers ──────────────────────────────────────────────
+
+    /// Dans l'ordre du bâtiment, ce que gardent la recherche et les filtres.
+    fn kept<'a>(&self, ix: &Index<'a>, devices: bool) -> Vec<&'a Node> {
         fn walk<'a>(ix: &Index<'a>, parent: Option<i64>, out: &mut Vec<&'a Node>) {
             for c in ix.children(parent) {
                 out.push(c);
@@ -277,299 +422,133 @@ impl Management {
             }
         }
         let mut all = Vec::new();
-        walk(&ix, None, &mut all);
-        for n in all {
-            if let Some(k) = f.kind {
-                if n.kind != k {
-                    continue;
-                }
+        walk(ix, None, &mut all);
+        let f = self.filters.borrow();
+        let search = self.search.borrow();
+        all.retain(|n| {
+            if (n.kind == RoomKind::Device) != devices || f.kind.is_some_and(|k| n.kind != k) {
+                return false;
             }
-            if let Some(b) = f.building {
-                if n.id != b && !ix.ancestors(n.id).iter().any(|x| x.id == b) {
-                    continue;
-                }
+            if f.building.is_some_and(|b| n.id != b && !ix.ancestors(n.id).iter().any(|x| x.id == b)) {
+                return false;
             }
             let st = RoomState::of(n.temperature, n.setpoint_value());
-            if let Some(s) = f.state {
-                if n.kind == RoomKind::Device || st != s {
-                    continue;
-                }
-            }
-            if f.to_handle && !(n.kind == RoomKind::Room && st.off_setpoint()) {
-                continue;
-            }
-            if let Some(s) = f.setpoint {
-                let ok = match s {
-                    "own" => n.setpoint.as_ref().map(|x| !x.inherited && x.value.is_some()).unwrap_or(false),
-                    "inherited" => n.setpoint.as_ref().map(|x| x.inherited).unwrap_or(false),
-                    _ => n.setpoint_value().is_none(),
-                };
-                if !ok || n.kind == RoomKind::Device {
-                    continue;
-                }
-            }
-            if !f.search.trim().is_empty() && !format::matches(&format!("{} {}", n.name(), ix.path_text(n.id)), &f.search) {
-                continue;
-            }
-            out.push(n.clone());
-        }
-        out
-    }
-
-    fn render_rooms_table(&self) {
-        let Some(table) = ROOMS_TABLE.with(|t| t.borrow().clone()) else { return };
-        if self.tab.get() != 0 {
-            return;
-        }
-        let a = app();
-        let Some(tree) = a.tree() else { return };
-        let ix = Index::new(&tree);
-        let admin = a.session().map(|s| s.admin()).unwrap_or(false);
-        let nodes = self.visible_nodes();
-        table.clear();
-
-        // Barre de sélection
-        let sel: Vec<i64> = self.selection.borrow().iter().copied().filter(|id| ix.get(*id).is_some()).collect();
-        if !sel.is_empty() {
-            let bar = Card::new();
-            let h = HBoxLayout::with_spacing(8);
-            let l = Label::styled(&tr1("{0} sélectionné(s)", sel.len()), TextStyle::Strong);
-            l.set_hexpand(true);
-            h.add_widget(&l);
-            let spb = ui::button(StandardIcon::Sliders, &tr("Consigne"), ButtonStyle::Tonal);
-            spb.clicked().connect(|_| bulk_setpoint());
-            h.add_widget(&spb);
-            if admin {
-                let mv = ui::button(StandardIcon::Move, &tr("Déplacer"), ButtonStyle::Flat);
-                mv.clicked().connect(|_| bulk_move());
-                h.add_widget(&mv);
-                let del = ui::button(StandardIcon::Delete, &tr("Supprimer"), ButtonStyle::Destructive);
-                del.clicked().connect(|_| bulk_delete());
-                h.add_widget(&del);
-            }
-            let close = ui::icon_button(StandardIcon::Close, &tr("Tout décocher"));
-            close.clicked().connect(|_| {
-                let p = page();
-                p.selection.borrow_mut().clear();
-                p.render_rooms_table();
-            });
-            h.add_widget(&close);
-            bar.set_layout(&h);
-            table.add_widget(&bar);
-            Animation::new(&bar).duration(durations::FAST).opacity(0.0, 1.0).translate((0.0, -6.0), (0.0, 0.0)).start();
-        }
-
-        if nodes.is_empty() {
-            table.add_widget(&ui::empty_state(StandardIcon::Search, &tr("Aucun élément ne correspond"), ""));
-            return;
-        }
-        let (card, v) = ui::panel("");
-        let g = GridLayout::new();
-        g.set_horizontal_spacing(14);
-        g.set_vertical_spacing(4);
-        let all_checked = nodes.iter().all(|n| self.selection.borrow().contains(&n.id));
-        let check_all = CheckBox::new("", all_checked);
-        check_all.set_tool_tip(&tr("Tout sélectionner"));
-        let ids: Vec<i64> = nodes.iter().map(|n| n.id).collect();
-        check_all.toggled().connect(move |on| {
-            let p = page();
-            {
-                let mut s = p.selection.borrow_mut();
-                for id in &ids {
-                    if *on {
-                        s.insert(*id);
-                    } else {
-                        s.remove(id);
-                    }
-                }
-            }
-            p.render_rooms_table();
+            let sp = n.setpoint.as_ref();
+            let kept = match f.keep {
+                None => true,
+                Some(Keep::State(s)) => st == s,
+                Some(Keep::ToHandle) => n.kind == RoomKind::Room && st.off_setpoint(),
+                Some(Keep::OwnSetpoint) => sp.is_some_and(|x| !x.inherited && x.value.is_some()),
+                Some(Keep::Inherited) => sp.is_some_and(|x| x.inherited),
+                Some(Keep::NoSetpoint) => n.setpoint_value().is_none(),
+                Some(Keep::Loose) => n.parent_id.is_none(),
+            };
+            kept && (search.trim().is_empty() || format::matches(&format!("{} {}", n.name(), ix.path_text(n.id)), &search))
         });
-        g.add_widget(&check_all, 0, 0);
-        for (i, h) in [tr("Élément"), tr("Température"), tr("Consigne"), tr("Actions")].iter().enumerate() {
-            let l = ui::dim(h);
-            if i == 1 || i == 3 {
-                l.set_halign(Align::End);
-            }
-            g.add_widget(&l, 0, i as i32 + 1);
+        if devices {
+            // Ceux qu'il reste à ranger d'abord
+            all.sort_by_key(|n| n.parent_id.is_some());
         }
-        let can_set = a.session().map(|s| s.manager()).unwrap_or(false);
-        let pages = nodes.len().div_ceil(PER_PAGE).max(1);
-        let pg = self.shown.get().min(pages - 1);
-        self.shown.set(pg);
-        for (row, n) in nodes.iter().skip(pg * PER_PAGE).take(PER_PAGE).enumerate() {
-            let y = row as i32 + 1;
-            let id = n.id;
-            let c = CheckBox::new("", self.selection.borrow().contains(&id));
-            c.toggled().connect(move |on| {
-                let p = page();
-                if *on {
-                    p.selection.borrow_mut().insert(id);
-                } else {
-                    p.selection.borrow_mut().remove(&id);
-                }
-                p.render_rooms_table();
-            });
-            g.add_widget(&c, y, 0);
-            // Ligne du client Tauri : icône, nom et emplacement ; température,
-            // état et nombre de boîtiers ; consigne (propre ou héritée).
-            let name = HBoxLayout::with_spacing(12);
-            let ic = Icon::sized(n.kind.icon(), 16);
-            ic.set_tone(Tone::Dim);
-            ic.set_valign(Align::Center);
-            name.add_widget(&ic);
-            let col = VBoxLayout::with_spacing(0);
-            let link = PushButton::new(&n.name());
-            link.set_style(ButtonStyle::Flat);
-            link.set_halign(Align::Start);
-            link.clicked().connect(move |_| app().open_room(id));
-            col.add_widget(&link);
-            let mut sub = n.kind.label();
-            let path: Vec<String> = ix.ancestors(n.id).iter().map(|a| a.name()).collect();
-            if !path.is_empty() {
-                sub.push_str(" · ");
-                sub.push_str(&path.join(" › "));
-            }
-            col.add_widget(&ui::dim(&sub));
-            if !n.attached && n.kind != RoomKind::Building {
-                let b = Badge::new(&tr("Non rattaché"), Tone::Warning);
-                b.set_halign(Align::Start);
-                col.add_widget(&b);
-            }
-            name.add_widget(&col);
-            g.add_widget(&name, y, 1);
-            let st = RoomState::of(n.temperature, n.setpoint_value());
-            let temp = HBoxLayout::with_spacing(8);
-            temp.set_halign(Align::End);
-            let t = Label::styled(&format::t(n.temperature), TextStyle::Strong);
-            t.set_valign(Align::Center);
-            temp.add_widget(&t);
-            if n.kind != RoomKind::Device && n.temperature.is_some() {
-                let b = Badge::new(&format!("● {}", st.label()), st.tone());
-                b.set_valign(Align::Center);
-                temp.add_widget(&b);
-                let devices = count_devices(&tree, n.id);
-                if devices > 0 {
-                    let d = HBoxLayout::with_spacing(3);
-                    let w = Icon::sized(StandardIcon::Wifi, 12);
-                    w.set_tone(Tone::Dim);
-                    d.add_widget(&w);
-                    d.add_widget(&ui::dim(&devices.to_string()));
-                    d.set_valign(Align::Center);
-                    temp.add_widget(&d);
-                }
-            }
-            g.add_widget(&temp, y, 2);
-            let sp = HBoxLayout::with_spacing(8);
-            if n.kind == RoomKind::Device {
-                sp.add_widget(&Label::new(&tr("Suit sa salle")));
-            } else {
-                match n.setpoint.as_ref() {
-                    Some(x) if x.inherited => {
-                        sp.add_widget(&Label::new(&format::with_symbol(n.setpoint_value())));
-                        let from = ui::dim(&format!("↘ {}", x.source_name.clone().unwrap_or_default()));
-                        sp.add_widget(&from);
-                    }
-                    Some(x) if x.value.is_some() => {
-                        sp.add_widget(&Label::styled(&format::with_symbol(n.setpoint_value()), TextStyle::Strong));
-                    }
-                    _ => sp.add_widget(&ui::dim(&tr("Aucune"))),
-                }
-                if can_set {
-                    // Régler la consigne de cette ligne : comme la sélection.
-                    let edit = ui::icon_button(StandardIcon::Sliders, &tr("Régler la consigne"));
-                    edit.set_style(ButtonStyle::Flat);
-                    edit.clicked().connect(move |_| {
-                        let p = page();
-                        p.selection.borrow_mut().clear();
-                        p.selection.borrow_mut().insert(id);
-                        bulk_setpoint();
-                    });
-                    sp.add_widget(&edit);
-                }
-            }
-            g.add_widget(&sp, y, 3);
-            let acts = HBoxLayout::with_spacing(2);
-            if admin {
-                let e = ui::icon_button(StandardIcon::Edit, &tr1("Renommer ou déplacer {0}", n.name()));
-                e.set_style(ButtonStyle::Flat);
-                let nn = n.clone();
-                e.clicked().connect(move |_| element_dialog(Some(nn.clone()), None, None));
-                acts.add_widget(&e);
-                let d = ui::icon_button(StandardIcon::Delete, &tr1("Supprimer {0}", n.name()));
-                d.set_style(ButtonStyle::Flat);
-                d.set_foreground(Some(if crate::theme::dark() { Color::hex("#ff99a4") } else { Color::hex("#c42b1c") }));
-                let name = n.name();
-                d.clicked().connect(move |_| {
-                    let name = name.clone();
-                    ui::confirm(&tr1("Supprimer « {0} » ?", &name), &tr("Ce qu'il contient devient non rattaché."), &tr("Supprimer"), true, move || {
-                        let name = name.clone();
-                        call(
-                            move |a| a.delete::<serde_json::Value>(&format!("/rooms/{id}")),
-                            move |_| {
-                                app().toast(&tr1("« {0} » supprimé(e)", &name), Tone::Neutral);
-                                app().reload_tree();
-                            },
-                        )
-                    });
-                });
-                acts.add_widget(&d);
-            }
-            g.add_widget(&acts, y, 4);
-        }
-        v.add_widget(&g);
-        if pages > 1 {
-            let pager = HBoxLayout::with_spacing(8);
-            pager.set_halign(Align::Center);
-            let prev = ui::icon_button(StandardIcon::ChevronLeft, &tr("Page précédente"));
-            prev.set_enabled(pg > 0);
-            prev.clicked().connect(|_| {
-                let p = page();
-                p.shown.set(p.shown.get().saturating_sub(1));
-                p.render_rooms_table();
-            });
-            let next = ui::icon_button(StandardIcon::ChevronRight, &tr("Page suivante"));
-            next.set_enabled(pg + 1 < pages);
-            next.clicked().connect(|_| {
-                let p = page();
-                p.shown.set(p.shown.get() + 1);
-                p.render_rooms_table();
-            });
-            pager.add_widget(&prev);
-            pager.add_widget(&Label::new(&tr2("Page {0} sur {1}", pg + 1, pages)));
-            pager.add_widget(&next);
-            v.add_widget(&pager);
-        }
-        table.add_widget(&card);
+        all
     }
 
-    // ── Accès ───────────────────────────────────────────────────────────
+    fn room_rows(&self) -> (String, Vec<Column>, Vec<Row>) {
+        let columns = vec![column(&tr("Température"), 100), column(&tr("Consigne"), 120), column(&tr("Boîtiers"), 60).above(WIDE)];
+        let Some(tree) = app().tree() else { return (tr("Nom"), columns, Vec::new()) };
+        let ix = Index::new(&tree);
+        let admin = admin();
+        let can_set = app().session().is_some_and(|s| s.manager());
+        let rows = self
+            .kept(&ix, false)
+            .into_iter()
+            .map(|n| {
+                let id = n.id;
+                let st = RoomState::of(n.temperature, n.setpoint_value());
+                let temperature = Cell { tone: n.temperature.map(|_| st.tone()), ..table::cell(format::with_symbol(n.temperature), if n.temperature.is_some() { st.label() } else { String::new() }) };
+                let setpoint = match n.setpoint.as_ref() {
+                    Some(x) if x.inherited => table::cell(format::with_symbol(n.setpoint_value()), tr1("de {0}", x.source_name.clone().unwrap_or_default())),
+                    Some(x) if x.value.is_some() => table::cell(format::with_symbol(n.setpoint_value()), tr("Propre")),
+                    _ => table::cell("—", ""),
+                };
+                let devices = count_devices(&tree, id);
+                let mut menu = vec![Some(item("open", StandardIcon::Chart, &tr("Voir la page"), move || app().open_room(id)))];
+                if admin {
+                    menu.push(None);
+                    menu.push(Some(edit_item(n)));
+                    if let Some(k) = n.kind.children().iter().copied().find(|k| *k != RoomKind::Device) {
+                        menu.push(Some(item("add", StandardIcon::Add, &tr1("Ajouter {0}", k.with_article()), move || element_dialog(None, Some(k), Some(id)))));
+                    }
+                    menu.push(None);
+                    menu.push(Some(delete_item(n)));
+                }
+                Row {
+                    id,
+                    icon: Some(n.kind.icon()),
+                    title: n.name(),
+                    detail: place(&ix, n),
+                    badge: (!n.attached && n.kind != RoomKind::Building).then(|| (tr("Non rattaché"), Tone::Warning)),
+                    cells: vec![temperature, setpoint, table::cell(if devices > 0 { devices.to_string() } else { "—".into() }, "")],
+                    check: true,
+                    main: can_set.then(|| item("setpoint", StandardIcon::Sliders, &tr("Régler la consigne"), move || bulk_setpoint(vec![id]))),
+                    menu,
+                    open: Some(Rc::new(move || app().open_room(id))),
+                    ..Row::default()
+                }
+            })
+            .collect();
+        (tr("Nom"), columns, rows)
+    }
+
+    fn device_rows(&self) -> (String, Vec<Column>, Vec<Row>) {
+        let columns = vec![column(&tr("Température"), 100), column(&tr("Dernière mesure"), 130).above(MEDIUM)];
+        let Some(tree) = app().tree() else { return (tr("Boîtier"), columns, Vec::new()) };
+        let ix = Index::new(&tree);
+        let admin = admin();
+        let rows = self
+            .kept(&ix, true)
+            .into_iter()
+            .map(|n| {
+                let id = n.id;
+                let last = n.last_measurement.as_deref().and_then(format::parse_str);
+                let mut menu = vec![Some(item("open", StandardIcon::Chart, &tr("Voir la page"), move || app().open_room(id)))];
+                if admin {
+                    menu.push(None);
+                    menu.push(Some(delete_item(n)));
+                }
+                Row {
+                    id,
+                    icon: Some(n.kind.icon()),
+                    title: n.name(),
+                    detail: ix.path_text(id),
+                    badge: n.parent_id.is_none().then(|| (tr("Non rattaché"), Tone::Warning)),
+                    cells: vec![table::cell(format::with_symbol(n.temperature), ""), table::cell(last.map_or("—".into(), |d| format::ddmm_at_hhmm(Some(d))), "")],
+                    check: admin,
+                    main: admin.then(|| edit_item(n)),
+                    menu,
+                    open: Some(Rc::new(move || app().open_room(id))),
+                    ..Row::default()
+                }
+            })
+            .collect();
+        (tr("Boîtier"), columns, rows)
+    }
+
+    // ── Utilisateurs et groupes ─────────────────────────────────────────
 
     fn load_access(&self) {
         request(
-            |a| {
-                let users: Vec<User> = a.get("/users", &[])?;
-                let groups: Vec<Group> = a.get("/groups", &[])?;
-                let mut acc = HashMap::new();
-                for u in &users {
-                    if let Some(id) = u.id {
-                        if let Ok(x) = a.get::<Access>(&format!("/users/{id}/access"), &[]) {
-                            acc.insert(id, x);
-                        }
-                    }
-                }
-                Ok((users, groups, acc))
-            },
+            |a| Ok((a.get::<Vec<User>>("/users", &[])?, a.get::<Vec<Group>>("/groups", &[])?)),
             |r| {
                 let p = page();
                 match r {
-                    Ok((u, g, acc)) => {
+                    Ok((u, g)) => {
                         *p.users.borrow_mut() = u;
                         *p.groups.borrow_mut() = g;
-                        *p.accesses.borrow_mut() = acc;
+                        p.accesses.borrow_mut().clear();
+                        p.asked.borrow_mut().clear();
                         p.loaded.set(true);
-                        if p.tab.get() == 1 {
-                            p.render_access_list();
+                        if p.people() {
+                            p.render_list();
                         }
                     }
                     Err(e) => app().error(&e),
@@ -578,305 +557,176 @@ impl Management {
         );
     }
 
-    fn render_access(&self) {
-        self.body.add_widget(&ui::wrap(&tr(
-            "Chacun voit ce que ses accès et ceux de ses groupes lui ouvrent, avec tout ce que cela contient. Un administrateur voit tout.",
-        )));
-        let bar = HBoxLayout::with_spacing(8);
-        let view = SegmentedControl::new(&[&tr("Utilisateurs"), &tr("Groupes")]);
-        view.set_current_index(Some(self.view.get() as usize));
-        view.current_index_changed().connect(|i| {
-            let p = page();
-            p.view.set(i.unwrap_or(0) as u8);
-            p.render_access_list();
-        });
-        bar.add_widget(&view);
-        let search = LineEdit::search();
-        search.set_placeholder_text(&tr("Rechercher un utilisateur ou un groupe…"));
-        search.set_text(self.user_search.borrow().clone());
-        search.set_hexpand(true);
-        search.text_changed().connect(|t| {
-            let p = page();
-            *p.user_search.borrow_mut() = t.clone();
-            p.render_access_list();
-        });
-        bar.add_widget(&search);
-        for r in UserRole::ALL {
-            let b = PushButton::new(&r.label());
-            b.set_style(if self.roles.borrow().contains(&r) { ButtonStyle::Accent } else { ButtonStyle::Tonal });
-            b.clicked().connect(move |_| {
-                let p = page();
-                let has = p.roles.borrow().contains(&r);
-                if has {
-                    p.roles.borrow_mut().remove(&r);
-                } else {
-                    p.roles.borrow_mut().insert(r);
-                }
-                p.render();
-            });
-            bar.add_widget(&b);
+    /// Les accès des utilisateurs affichés, pas encore lus : une requête chacun,
+    /// donc jamais pour toute la liste.
+    fn load_shown_accesses(&self, ids: Vec<i64>) {
+        let ids: Vec<i64> = ids.into_iter().filter(|i| self.asked.borrow_mut().insert(*i)).collect();
+        if ids.is_empty() {
+            return;
         }
-        self.body.add_widget(&bar);
-        *self.search_box.borrow_mut() = Some(search);
-        let list = VBoxLayout::with_spacing(8);
-        self.body.add_widget(&list);
-        ACCESS_LIST.with(|t| *t.borrow_mut() = Some(list));
-        if self.loaded.get() {
-            self.render_access_list();
-        } else {
-            ACCESS_LIST.with(|t| {
-                if let Some(l) = t.borrow().as_ref() {
-                    l.add_widget(&ui::loading(&tr("Chargement…")));
+        request(
+            move |a| Ok(ids.into_iter().filter_map(|i| a.get::<Access>(&format!("/users/{i}/access"), &[]).ok().map(|x| (i, x))).collect::<Vec<_>>()),
+            |r| {
+                if let Ok(l) = r {
+                    let p = page();
+                    p.accesses.borrow_mut().extend(l);
+                    if p.tab.get() == Tab::Users {
+                        p.render_list();
+                    }
                 }
-            });
-        }
+            },
+        );
     }
 
-    fn render_access_list(&self) {
-        let Some(list) = ACCESS_LIST.with(|t| t.borrow().clone()) else { return };
-        list.clear();
-        if self.view.get() == 0 {
-            self.render_users(&list);
-        } else {
-            self.render_groups(&list);
-        }
-    }
-
-    fn render_users(&self, list: &VBoxLayout) {
+    fn user_rows(&self) -> (String, Vec<Column>, Vec<Row>) {
+        let columns = vec![column(&tr("Rôle"), 110), column(&tr("Accès"), 140).above(MEDIUM), column(&tr("Groupes"), 140).above(WIDE)];
         let me = app().session().and_then(|s| s.user.id);
-        let search = self.user_search.borrow().clone();
-        let roles = self.roles.borrow().clone();
-        let groups = self.groups.borrow().clone();
-        let users: Vec<User> = self
+        let (search, role) = (self.search.borrow().clone(), self.filters.borrow().role);
+        let new = ui::arrivals("users", self.users.borrow().iter().filter_map(|u| u.id).map(|i| i.to_string()));
+        let (groups, accesses) = (self.groups.borrow(), self.accesses.borrow());
+        let rows = self
             .users
             .borrow()
             .iter()
-            .filter(|u| roles.is_empty() || roles.contains(&u.role.unwrap_or_default()))
-            .filter(|u| {
-                search.trim().is_empty()
-                    || format::matches(
-                        &format!("{} {} {} {}", u.username, u.first_name.clone().unwrap_or_default(), u.last_name.clone().unwrap_or_default(), u.email.clone().unwrap_or_default()),
-                        &search,
-                    )
+            .filter(|u| role.is_none_or(|r| u.role == Some(r)))
+            .filter_map(|u| {
+                let id = u.id?;
+                let full = format!("{} {}", u.first_name.as_deref().unwrap_or_default(), u.last_name.as_deref().unwrap_or_default()).trim().to_string();
+                let detail = [full, u.email.clone().unwrap_or_default()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+                if !search.trim().is_empty() && !format::matches(&format!("{} {detail}", u.username), &search) {
+                    return None;
+                }
+                let is_me = Some(id) == me;
+                let access = match accesses.get(&id) {
+                    _ if u.role == Some(UserRole::Admin) => tr("Tout ThermoBox"),
+                    None => "…".into(),
+                    Some(a) if !a.restricted => tr("Tout ThermoBox"),
+                    Some(a) if a.elements.is_empty() => tr("Rien"),
+                    Some(a) => a.elements.iter().filter_map(|e| e.name.clone()).collect::<Vec<_>>().join(", "),
+                };
+                let of: Vec<String> = groups.iter().filter(|g| g.members.iter().any(|m| m.id == id)).map(|g| g.name.clone()).collect();
+                let (u1, u2, u3, n1, n2) = (u.clone(), u.clone(), u.clone(), u.username.clone(), u.username.clone());
+                Some(Row {
+                    id,
+                    icon: Some(StandardIcon::User),
+                    title: u.username.clone(),
+                    detail,
+                    badge: if is_me {
+                        Some((tr("vous"), Tone::Accent))
+                    } else {
+                        (u.must_change_password == Some(true)).then(|| (tr("Provisoire"), Tone::Warning))
+                    },
+                    cells: vec![
+                        table::cell(u.role.unwrap_or_default().label(), ""),
+                        table::cell(access, ""),
+                        table::cell(if of.is_empty() { "—".into() } else { of.join(", ") }, ""),
+                    ],
+                    check: !is_me,
+                    new: new.contains(&id.to_string()),
+                    main: Some(item("edit", StandardIcon::Edit, &tr("Modifier"), move || user_dialog(Some(u1.clone())))),
+                    menu: vec![
+                        Some(item("access", StandardIcon::Eye, &tr("Accès…"), move || access_dialog(u2.clone())).enabled(accesses.contains_key(&id))),
+                        Some(item("groups", StandardIcon::Users, &tr("Groupes…"), move || user_groups_dialog(u3.clone()))),
+                        Some(item("password", StandardIcon::Lock, &tr("Mot de passe provisoire…"), move || provisional(id, n1.clone())).enabled(!is_me)),
+                        None,
+                        Some(item("delete", StandardIcon::Delete, &tr("Supprimer…"), move || delete_user(id, &n2)).enabled(!is_me)),
+                    ],
+                    ..Row::default()
+                })
             })
-            .cloned()
             .collect();
-        // Sélection
-        let sel: Vec<i64> = self.user_selection.borrow().iter().copied().collect();
-        if !sel.is_empty() {
-            let bar = Card::new();
-            let h = HBoxLayout::with_spacing(8);
-            let l = Label::styled(&tr1("{0} utilisateur(s)", sel.len()), TextStyle::Strong);
-            l.set_hexpand(true);
-            h.add_widget(&l);
-            let role = ui::button(StandardIcon::Badge, &tr("Rôle"), ButtonStyle::Tonal);
-            role.clicked().connect(|_| bulk_role());
-            h.add_widget(&role);
-            let all = ui::button(StandardIcon::Eye, &tr("Tout voir"), ButtonStyle::Flat);
-            all.set_tool_tip(&tr("Ils voient tout ThermoBox"));
-            all.clicked().connect(|_| bulk_access(false));
-            h.add_widget(&all);
-            let restrict = ui::button(StandardIcon::EyeOff, &tr("Restreindre"), ButtonStyle::Flat);
-            restrict.set_tool_tip(&tr("Ils ne voient que leurs accès et ceux de leurs groupes"));
-            restrict.clicked().connect(|_| bulk_access(true));
-            h.add_widget(&restrict);
-            let ng = ui::button(StandardIcon::Add, &tr("Nouveau groupe avec eux"), ButtonStyle::Flat);
-            ng.clicked().connect(|_| {
-                let p = page();
-                let ids: Vec<i64> = p.user_selection.borrow().iter().copied().collect();
-                group_dialog(None, ids);
-            });
-            h.add_widget(&ng);
-            let close = ui::icon_button(StandardIcon::Close, &tr("Tout décocher"));
-            close.clicked().connect(|_| {
-                let p = page();
-                p.user_selection.borrow_mut().clear();
-                p.render_access_list();
-            });
-            h.add_widget(&close);
-            bar.set_layout(&h);
-            list.add_widget(&bar);
-        }
-        if users.is_empty() {
-            list.add_widget(&ui::empty_state(StandardIcon::Users, &tr("Aucun utilisateur ne correspond"), ""));
-            return;
-        }
-        let (card, v) = ui::panel("");
-        let g = GridLayout::new();
-        g.set_horizontal_spacing(16);
-        g.set_vertical_spacing(6);
-        for (i, h) in [tr("Utilisateur"), tr("Rôle"), tr("Accès"), tr("Groupes"), tr("Actions")].iter().enumerate() {
-            g.add_widget(&Label::styled(h, TextStyle::Strong), 0, i as i32 + 1);
-        }
-        let new = ui::arrivals("users", self.users.borrow().iter().filter_map(|u| u.id).map(|i| i.to_string()));
-        for (row, u) in users.iter().enumerate() {
-            let y = row as i32 + 1;
-            let Some(id) = u.id else { continue };
-            let is_me = Some(id) == me;
-            let c = CheckBox::new("", self.user_selection.borrow().contains(&id));
-            c.set_enabled(!is_me);
-            c.toggled().connect(move |on| {
-                let p = page();
-                if *on {
-                    p.user_selection.borrow_mut().insert(id);
-                } else {
-                    p.user_selection.borrow_mut().remove(&id);
-                }
-                p.render_access_list();
-            });
-            g.add_widget(&c, y, 0);
-            let nm = VBoxLayout::with_spacing(0);
-            let top = HBoxLayout::with_spacing(6);
-            top.add_widget(&Label::styled(&u.username, TextStyle::Strong));
-            if is_me {
-                top.add_widget(&Badge::new(&tr("vous"), Tone::Accent));
-            }
-            if u.must_change_password == Some(true) {
-                top.add_widget(&Badge::new(&tr("Provisoire"), Tone::Warning));
-            }
-            nm.add_widget(&top);
-            let full = format!("{} {}", u.first_name.clone().unwrap_or_default(), u.last_name.clone().unwrap_or_default()).trim().to_string();
-            let sub = [full, u.email.clone().unwrap_or_default()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
-            if !sub.is_empty() {
-                nm.add_widget(&ui::dim(&sub));
-            }
-            g.add_widget(&nm, y, 1);
-            let role = ComboBox::new(&UserRole::ALL.iter().map(|r| r.label()).collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>());
-            role.set_current_index(UserRole::ALL.iter().position(|r| Some(*r) == u.role));
-            role.set_enabled(!is_me);
-            role.current_index_changed().connect(move |i| {
-                if let Some(r) = i.and_then(|i| UserRole::ALL.get(i).copied()) {
-                    change_role(vec![id], r);
-                }
-            });
-            g.add_widget(&role, y, 2);
-            let acc = self.accesses.borrow().get(&id).cloned().unwrap_or_default();
-            let acc_text = if u.role == Some(UserRole::Admin) || !acc.restricted {
-                tr("Tout ThermoBox")
-            } else if acc.elements.is_empty() {
-                tr("Rien")
-            } else {
-                acc.elements.iter().map(|e| e.name.clone().unwrap_or_default()).collect::<Vec<_>>().join(", ")
-            };
-            let ab = PushButton::new(&acc_text);
-            ab.set_style(ButtonStyle::Link);
-            ab.set_tool_tip(&tr1("Changer les accès de {0}", &u.username));
-            let uu = u.clone();
-            ab.clicked().connect(move |_| access_dialog(uu.clone()));
-            g.add_widget(&ab, y, 3);
-            let gnames: Vec<String> = groups.iter().filter(|gr| gr.members.iter().any(|m| m.id == id)).map(|gr| gr.name.clone()).collect();
-            let gb = PushButton::new(&if gnames.is_empty() { format!("+ {}", tr("Groupe")) } else { gnames.join(", ") });
-            gb.set_style(ButtonStyle::Link);
-            let uu = u.clone();
-            gb.clicked().connect(move |_| user_groups_dialog(uu.clone()));
-            g.add_widget(&gb, y, 4);
-            let acts = HBoxLayout::with_spacing(2);
-            let pw = ui::icon_button(StandardIcon::Lock, &tr("Mot de passe provisoire"));
-            pw.set_enabled(!is_me);
-            let name = u.username.clone();
-            pw.clicked().connect(move |_| provisional(id, name.clone()));
-            acts.add_widget(&pw);
-            let e = ui::icon_button(StandardIcon::Edit, &tr1("Modifier {0}", &u.username));
-            let uu = u.clone();
-            e.clicked().connect(move |_| user_dialog(Some(uu.clone())));
-            acts.add_widget(&e);
-            let d = ui::icon_button(StandardIcon::Delete, &tr1("Supprimer {0}", &u.username));
-            d.set_enabled(!is_me);
-            let name = u.username.clone();
-            d.clicked().connect(move |_| {
-                let name = name.clone();
-                ui::confirm(&tr1("Supprimer {0} ?", &name), &tr("Le compte et ses accès sont supprimés."), &tr("Supprimer"), true, move || {
-                    let name = name.clone();
-                    call(
-                        move |a| a.delete::<serde_json::Value>(&format!("/users/{id}")),
-                        move |_| {
-                            app().toast(&tr1("{0} supprimé", &name), Tone::Neutral);
-                            page().load_access();
-                        },
-                    )
-                });
-            });
-            acts.add_widget(&d);
-            g.add_widget(&acts, y, 5);
-            if new.contains(&id.to_string()) {
-                [ui::any(&nm), ui::any(&role), ui::any(&ab), ui::any(&gb), ui::any(&acts)].iter().for_each(ui::enter);
-            }
-        }
-        v.add_widget(&g);
-        list.add_widget(&card);
+        (tr("Utilisateur"), columns, rows)
     }
 
-    fn render_groups(&self, list: &VBoxLayout) {
-        let search = self.user_search.borrow().clone();
-        let groups: Vec<Group> = self
+    fn group_rows(&self) -> (String, Vec<Column>, Vec<Row>) {
+        let columns = vec![column(&tr("Membres"), 190), column(&tr("Donne accès à"), 190).above(MEDIUM)];
+        let search = self.search.borrow().clone();
+        let new = ui::arrivals("groups", self.groups.borrow().iter().map(|g| g.id.to_string()));
+        let rows = self
             .groups
             .borrow()
             .iter()
-            .filter(|g| {
-                search.trim().is_empty()
-                    || format::matches(&format!("{} {}", g.name, g.members.iter().filter_map(|m| m.username.clone()).collect::<Vec<_>>().join(" ")), &search)
+            .filter_map(|g| {
+                let members = g.members.iter().filter_map(|m| m.username.clone()).collect::<Vec<_>>().join(", ");
+                if !search.trim().is_empty() && !format::matches(&format!("{} {members}", g.name), &search) {
+                    return None;
+                }
+                let elements = g.elements.iter().filter_map(|e| e.name.clone()).collect::<Vec<_>>().join(", ");
+                let (g1, id, name) = (g.clone(), g.id, g.name.clone());
+                Some(Row {
+                    id,
+                    icon: Some(StandardIcon::Users),
+                    title: g.name.clone(),
+                    detail: g.description.clone().unwrap_or_default(),
+                    cells: vec![
+                        table::cell(format::plural(g.members.len(), &tr("membre"), &tr("membres")), members),
+                        table::cell(format::plural(g.elements.len(), &tr("élément"), &tr("éléments")), elements),
+                    ],
+                    new: new.contains(&id.to_string()),
+                    main: Some(item("edit", StandardIcon::Edit, &tr("Modifier"), move || group_dialog(Some(g1.clone()), Vec::new()))),
+                    menu: vec![None, Some(item("delete", StandardIcon::Delete, &tr("Supprimer…"), move || delete_group(id, &name)))],
+                    ..Row::default()
+                })
             })
-            .cloned()
             .collect();
-        if groups.is_empty() {
-            list.add_widget(&ui::empty_state(StandardIcon::Users, &tr("Aucun groupe"), &tr("Un groupe donne les mêmes accès à plusieurs personnes.")));
-            return;
-        }
-        let (card, v) = ui::panel("");
-        let g = GridLayout::new();
-        g.set_horizontal_spacing(16);
-        g.set_vertical_spacing(6);
-        for (i, h) in [tr("Groupe"), tr("Membres"), tr("Donne accès à"), tr("Actions")].iter().enumerate() {
-            g.add_widget(&Label::styled(h, TextStyle::Strong), 0, i as i32);
-        }
-        let new = ui::arrivals("groups", self.groups.borrow().iter().map(|g| g.id.to_string()));
-        for (row, gr) in groups.iter().enumerate() {
-            let y = row as i32 + 1;
-            let n = VBoxLayout::with_spacing(0);
-            n.add_widget(&Label::styled(&gr.name, TextStyle::Strong));
-            n.add_widget(&ui::dim(&tr2("{0} membre(s) · {1} élément(s)", gr.members.len(), gr.elements.len())));
-            g.add_widget(&n, y, 0);
-            let m = gr.members.iter().filter_map(|m| m.username.clone()).collect::<Vec<_>>().join(", ");
-            let mb = PushButton::new(&if m.is_empty() { format!("+ {}", tr("Membres")) } else { m });
-            mb.set_style(ButtonStyle::Link);
-            let gg = gr.clone();
-            mb.clicked().connect(move |_| group_dialog(Some(gg.clone()), Vec::new()));
-            g.add_widget(&mb, y, 1);
-            let e = gr.elements.iter().map(|e| e.name.clone().unwrap_or_default()).collect::<Vec<_>>().join(", ");
-            g.add_widget(&if e.is_empty() { ui::dim(&tr("Rien")) } else { ui::wrap(&e) }, y, 2);
-            let acts = HBoxLayout::with_spacing(2);
-            let ed = ui::icon_button(StandardIcon::Edit, &tr1("Modifier {0}", &gr.name));
-            let gg = gr.clone();
-            ed.clicked().connect(move |_| group_dialog(Some(gg.clone()), Vec::new()));
-            acts.add_widget(&ed);
-            let del = ui::icon_button(StandardIcon::Delete, &tr1("Supprimer {0}", &gr.name));
-            let (gid, gname) = (gr.id, gr.name.clone());
-            del.clicked().connect(move |_| {
-                let gname = gname.clone();
-                ui::confirm(&tr1("Supprimer le groupe « {0} » ?", &gname), &tr("Ses membres perdent les accès qu'il leur donnait."), &tr("Supprimer"), true, move || {
-                    call(
-                        move |a| a.delete::<serde_json::Value>(&format!("/groups/{gid}")),
-                        |_| {
-                            app().toast(&tr("Groupe supprimé"), Tone::Neutral);
-                            page().load_access();
-                        },
-                    )
-                });
-            });
-            acts.add_widget(&del);
-            g.add_widget(&acts, y, 3);
-            if new.contains(&gr.id.to_string()) {
-                [ui::any(&n), ui::any(&mb), ui::any(&acts)].iter().for_each(ui::enter);
-            }
-        }
-        v.add_widget(&g);
-        list.add_widget(&card);
+        (tr("Groupe"), columns, rows)
     }
 }
 
-thread_local! {
-    static ROOMS_TABLE: RefCell<Option<VBoxLayout>> = const { RefCell::new(None) };
-    static ACCESS_LIST: RefCell<Option<VBoxLayout>> = const { RefCell::new(None) };
+/// « Salle, Bâtiment A › Étage 1 ».
+fn place(ix: &Index, n: &Node) -> String {
+    match ix.path_text(n.id) {
+        p if p.is_empty() => n.kind.label(),
+        p => format!("{} · {p}", n.kind.label()),
+    }
+}
+
+fn edit_item(n: &Node) -> table::Item {
+    let n = n.clone();
+    item("edit", StandardIcon::Edit, &tr("Renommer ou déplacer"), move || element_dialog(Some(n.clone()), None, None))
+}
+
+fn delete_item(n: &Node) -> table::Item {
+    let (id, name) = (n.id, n.name());
+    item("delete", StandardIcon::Delete, &tr("Supprimer…"), move || {
+        let name = name.clone();
+        ui::confirm(&tr1("Supprimer « {0} » ?", &name), &tr("Ce qu'il contient devient non rattaché."), &tr("Supprimer"), true, move || {
+            let name = name.clone();
+            call(
+                move |a| a.delete::<serde_json::Value>(&format!("/rooms/{id}")),
+                move |_| {
+                    app().toast(&tr1("« {0} » supprimé(e)", &name), Tone::Neutral);
+                    app().reload_tree();
+                },
+            )
+        });
+    })
+}
+
+fn delete_user(id: i64, name: &str) {
+    let name = name.to_string();
+    ui::confirm(&tr1("Supprimer {0} ?", &name), &tr("Le compte et ses accès sont supprimés."), &tr("Supprimer"), true, move || {
+        let name = name.clone();
+        call(
+            move |a| a.delete::<serde_json::Value>(&format!("/users/{id}")),
+            move |_| {
+                app().toast(&tr1("{0} supprimé", &name), Tone::Neutral);
+                page().load_access();
+            },
+        )
+    });
+}
+
+fn delete_group(id: i64, name: &str) {
+    ui::confirm(&tr1("Supprimer le groupe « {0} » ?", name), &tr("Ses membres perdent les accès qu'il leur donnait."), &tr("Supprimer"), true, move || {
+        call(
+            move |a| a.delete::<serde_json::Value>(&format!("/groups/{id}")),
+            |_| {
+                app().toast(&tr("Groupe supprimé"), Tone::Neutral);
+                page().load_access();
+            },
+        )
+    });
 }
 
 // ── Actions sur les éléments ────────────────────────────────────────────
@@ -911,9 +761,7 @@ fn send_setpoints(ids: Vec<i64>, celsius: f64, force: bool) {
     );
 }
 
-fn bulk_setpoint() {
-    let p = page();
-    let ids: Vec<i64> = p.selection.borrow().iter().copied().collect();
+fn bulk_setpoint(ids: Vec<i64>) {
     let tree = app().tree();
     let ids: Vec<i64> = ids
         .into_iter()

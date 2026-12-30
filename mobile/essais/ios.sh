@@ -70,7 +70,9 @@ d.mkdir(parents=True, exist_ok=True)
 acc = {"key": key, "server": server, "user": r["user"], "token": r["token"], "expiresAt": r.get("expiresAt"), "seen": 1}
 (d / "accounts.json").write_text(json.dumps({"list": [acc], "active": key}))
 q = urllib.request.Request(base + "/api/v2/hierarchy/tree", headers={"Authorization": "Bearer " + r["token"]})
-rooms = [n for n in json.load(urllib.request.urlopen(q))["nodes"] if n["kind"] == "ROOM"]
+nodes = json.load(urllib.request.urlopen(q))["nodes"]
+rooms = [n for n in nodes if n["kind"] == "ROOM"]
+floor = next(str(n["id"]) for n in nodes if n["kind"] == "FLOOR")
 # The demo server has no photos: some free ones, for most of the rooms.
 for k, n in zip([1031, 180, 366, 1076, 225, 1048, 20, 1067], [n for i, n in enumerate(rooms[:12]) if i % 3 != 2]):
     try:
@@ -81,9 +83,9 @@ for k, n in zip([1031, 180, 366, 1076, 225, 1048, 20, 1067], [n for i, n in enum
     except Exception as e:
         print("no photo", k, e, file=sys.stderr)
 pick = lambda photo: next((str(n["id"]) for n in rooms if bool(n.get("image")) == photo), str(rooms[0]["id"]))
-pathlib.Path("/tmp/salles").write_text(pick(True) + " " + pick(False) + "\n")
+pathlib.Path("/tmp/salles").write_text(pick(True) + " " + pick(False) + " " + floor + "\n")
 PY
-read -r photo plain </tmp/salles
+read -r photo plain floor </tmp/salles
 shot 1-guide 10 "${fr[@]}" || failed=1
 # Then without the guide, which opens once per account.
 echo "{\"guided\": [\"$base/api|admin@1\"]}" >"$data/Library/Application Support/ThermoBox/preferences.json"
@@ -96,6 +98,8 @@ xcrun simctl ui "$device" appearance light
 shot 4-salle-sans-photo 9 --room "$plain" "${fr[@]}" || failed=1
 shot 5-mesures 9 --tab 1 "${fr[@]}" || failed=1
 shot 6-gerer 8 --tab 2 "${fr[@]}" || failed=1
+shot 6-gerer-etage 8 --tab 2 --manage "level/$floor" "${fr[@]}" || failed=1
+shot 6-gerer-comptes 8 --tab 2 --manage users "${fr[@]}" || failed=1
 shot 7-plus 7 --tab 3 "${fr[@]}" || failed=1
 if [[ $device == iPad* ]]; then
     # No command turns a simulator: an app that only accepts landscape does.
