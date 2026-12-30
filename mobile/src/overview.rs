@@ -12,13 +12,13 @@ use nativeui::prelude::*;
 use nativeui_mobile::{Navigator, Screen};
 
 use crate::api::models::Point as ApiPoint;
-use crate::app::{act, app, more, own, request, OrToast};
+use crate::app::{act, app, more, own, request, OrToast, IOS};
 use crate::chart::{self, Pt};
 use crate::colors::{RoomState, STATE_ORDER};
 use crate::i18n::{tr, tr1};
 use crate::kit::{self, Headline};
 use crate::model::{summaries, Index, RoomSummary};
-use crate::{format, look, theme, ui};
+use crate::{format, glass, look, theme, ui};
 
 /// Tuiles construites d'office ; les suivantes à la demande.
 const FIRST: usize = 60;
@@ -47,7 +47,12 @@ struct Tile {
     trend: Rc<RefCell<Trend>>,
     /// Avec sa courbe des dernières 24 heures.
     wide: bool,
+    /// Dessinée sur la photo de la salle (iOS).
+    photo: bool,
 }
+
+/// Salle, favorite, photo.
+type Shape = Vec<(i64, bool, Option<i64>)>;
 
 struct Overview {
     nav: Navigator,
@@ -59,7 +64,7 @@ struct Overview {
     state: Cell<Option<RoomState>>,
     building: Cell<Option<i64>>,
     /// Ce qui est construit : reconstruit seulement si les salles changent.
-    shape: RefCell<Vec<(i64, bool)>>,
+    shape: RefCell<Shape>,
     tiles: RefCell<HashMap<i64, Vec<Tile>>>,
     trends: RefCell<HashMap<i64, Trend>>,
     asked: RefCell<HashSet<i64>>,
@@ -69,6 +74,9 @@ impl Overview {
     fn build(nav: &Navigator) -> ScrollArea {
         let a = app();
         let (root, body, head) = kit::titled(&tr("Aperçu"), &tr("Chargement…"));
+        if IOS {
+            body.set_maximum_width(MOST);
+        }
         let note = VBoxLayout::with_spacing(8);
         body.add_widget(&note);
         let list = VBoxLayout::with_spacing(SPACING);
@@ -88,14 +96,22 @@ impl Overview {
             asked: RefCell::default(),
         });
         let (m, m2) = (me.clone(), me.clone());
-        a.set_actions(
-            "overview",
-            vec![
-                act(StandardIcon::Search, &tr("Rechercher une salle"), move || m.ask_search()),
-                act(StandardIcon::Filter, &tr("Trier et filtrer"), move || m2.filters()),
-                more(StandardIcon::Refresh, &tr("Actualiser"), || app().reload_tree()),
-            ],
-        );
+        let mut actions = vec![
+            act(StandardIcon::Search, &tr("Rechercher une salle"), move || m.ask_search()),
+            act(StandardIcon::Filter, &tr("Trier et filtrer"), move || m2.filters()),
+            more(StandardIcon::Refresh, &tr("Actualiser"), || app().reload_tree()),
+        ];
+        if IOS {
+            // La recherche a son bouton à côté des onglets.
+            actions.remove(0);
+            let m = me.clone();
+            glass::on_search(move || {
+                app().show_tab(0);
+                m.nav.pop_to_root();
+                m.ask_search();
+            });
+        }
+        a.set_actions("overview", actions);
         let m = me.clone();
         own(&root, a.tree_changed.connect(move |_| m.render()));
         let m = me.clone();
@@ -181,7 +197,7 @@ impl Overview {
             }
         }
 
-        let shape: Vec<(i64, bool)> = sections.iter().flat_map(|(_, l)| l.iter().map(|r| (r.room.id, r.room.favorite))).collect();
+        let shape: Shape = sections.iter().flat_map(|(_, l)| l.iter().map(|r| (r.room.id, r.room.favorite, r.room.image.filter(|_| IOS)))).collect();
         self.unattached();
         if shape == *self.shape.borrow() && !shape.is_empty() {
             let tiles = self.tiles.borrow();
@@ -216,10 +232,17 @@ impl Overview {
             let flow = FlowLayout::new();
             flow.set_spacing(SPACING);
             flow.set_item_width(width);
+            // iOS étire une rangée incomplète : des places vides gardent la taille.
+            let empty = if IOS { (columns - rooms.len().min(left) as i32).max(0) } else { 0 };
             for r in rooms.into_iter().take(left) {
                 left -= 1;
                 at += 1;
                 flow.add_widget(&self.tile(r, width, columns == 1, at));
+            }
+            for _ in 0..empty {
+                let v = VBoxLayout::new();
+                v.set_minimum_size(width, 1);
+                flow.add_widget(&v);
             }
             self.list.add_widget(&flow);
         }
@@ -349,17 +372,28 @@ impl Overview {
 
     fn tile(self: &Rc<Self>, r: RoomSummary, width: i32, wide: bool, at: usize) -> VBoxLayout {
         let c = Canvas::new();
-        c.set_minimum_size(width, if wide { 148 } else if width < 140 { 104 } else { 120 });
+        let height = match (IOS, wide) {
+            (true, true) => if width > 600 { 280 } else { 200 },
+            (true, false) => if width < 140 { 120 } else if width > 260 { 190 } else { 158 },
+            (_, true) => 148,
+            _ => if width < 140 { 104 } else { 120 },
+        };
+        c.set_minimum_size(width, height);
         c.set_hexpand(true);
         c.set_vexpand(true);
-        c.set_corner_radius(if wide { 32 } else { 28 });
+        c.set_corner_radius(if IOS { glass::RADIUS } else if wide { 32 } else { 28 });
         // Un coin marqué, un sur deux : la rangée n'est pas une grille.
         c.add_native_class(["shape-bl", "shape-tl", "shape-tr", "shape-br"][at % 4]);
         let (id, name, favorite) = (r.room.id, r.room.name(), r.room.favorite);
         c.set_accessible_name(&format!("{name}, {}, {}", format::with_symbol(r.room.temperature), look::label(r.state)));
-        let t = Tile { canvas: c.clone(), data: Rc::new(RefCell::new(r)), trend: Rc::new(RefCell::new(self.trends.borrow().get(&id).cloned().flatten())), wide };
+        let photo = IOS && r.room.image.is_some();
+        let under = photo.then(|| glass::tile(&r, &c, width, height, wide));
+        let t = Tile { photo, canvas: c.clone(), data: Rc::new(RefCell::new(r)), trend: Rc::new(RefCell::new(self.trends.borrow().get(&id).cloned().flatten())), wide };
         let (d, trend) = (t.data.clone(), t.trend.clone());
-        c.on_draw(move |w, h| draw(&d.borrow(), trend.borrow().as_deref(), w, h, wide));
+        c.on_draw(move |w, h| {
+            let f = if photo { glass::draw_tile } else { draw };
+            f(&d.borrow(), trend.borrow().as_deref(), w, h, wide)
+        });
         paint(&t);
         let nav = self.nav.clone();
         c.on_click(move || {
@@ -377,7 +411,10 @@ impl Overview {
         // La grille impose la largeur de ses éléments et oublie leur hauteur :
         // une boîte garde celle de la tuile.
         let cell = VBoxLayout::new();
-        cell.add_widget(&c);
+        match under {
+            Some(o) => cell.add_widget(&o),
+            None => cell.add_widget(&c),
+        };
         cell
     }
 
@@ -412,7 +449,9 @@ impl Overview {
 
 /// La couleur est celle du widget : l'onde et la page qui s'ouvre la suivent.
 fn paint(t: &Tile) {
-    t.canvas.set_background(Some(look::room(&t.data.borrow()).background));
+    if !t.photo {
+        t.canvas.set_background(Some(look::room(&t.data.borrow()).background));
+    }
     t.canvas.update();
 }
 
@@ -423,8 +462,11 @@ fn available() -> i32 {
         0 => a.win.width(),
         w => w,
     };
-    (w - 32).clamp(200, 720)
+    (w - 32).clamp(200, MOST)
 }
+
+/// Largeur du contenu : toute celle d'un iPad.
+const MOST: i32 = if IOS { 1180 } else { 720 };
 
 fn size_key(size: f64) -> usize {
     if size < 0.95 {
@@ -438,7 +480,7 @@ fn size_key(size: f64) -> usize {
 
 /// Deux tuiles de front sur un téléphone en taille moyenne.
 fn columns(size: f64) -> i32 {
-    let w = [108, 165, 300][size_key(size)];
+    let w = if IOS && available() > 600 { [160, 230, 340] } else { [108, 165, 300] }[size_key(size)];
     ((available() + SPACING) / (w + SPACING)).max(1)
 }
 
@@ -477,8 +519,8 @@ fn headline(rooms: &[RoomSummary], panel: bool) -> (String, String) {
 fn draw(r: &RoomSummary, trend: Option<&[Pt]>, w: f64, h: f64, wide: bool) -> Drawing {
     let l = look::room(r);
     let mut d = Drawing::new();
-    // Sous Android, le fond et sa forme sont ceux de la vue.
-    if !cfg!(target_os = "android") {
+    // Sur téléphone, le fond et sa forme sont ceux de la vue.
+    if !cfg!(any(target_os = "android", target_os = "ios")) {
         d.fill(Path::rounded_rect(Rect::new(0.0, 0.0, w, h), 28.0), l.background);
     }
     let small = w < 140.0;

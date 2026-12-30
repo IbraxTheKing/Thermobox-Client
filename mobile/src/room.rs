@@ -9,12 +9,12 @@ use nativeui::prelude::*;
 use nativeui_mobile::{Navigator, Screen};
 
 use crate::api::models::{Access, DetailElement, EffectiveSetpoint, Group as AccessGroup, History, RoomKind, SetpointSending, User, UserRole};
-use crate::app::{act, app, call, more, own, request, Act, OrToast};
+use crate::app::{act, app, call, more, own, request, Act, OrToast, IOS};
 use crate::chart::{self, LineChart};
 use crate::colors::RoomState;
 use crate::i18n::{tr, tr1, tr2};
 use crate::kit::{self, Group, Headline};
-use crate::{format, look, theme, ui};
+use crate::{format, glass, look, theme, ui};
 
 pub fn register(nav: &Navigator) {
     let n = nav.clone();
@@ -32,6 +32,11 @@ struct RoomPage {
     head: Headline,
     photo: VBoxLayout,
     top: VBoxLayout,
+    /// Sous le cadran. iOS : hors de la photo, où `top` est posé.
+    below: VBoxLayout,
+    state: Cell<RoomState>,
+    /// Photo et état affichés : la page n'est refaite que s'ils changent.
+    shown: Cell<Option<(Option<i64>, RoomState)>>,
     inside: VBoxLayout,
     log: VBoxLayout,
     chart: LineChart,
@@ -43,14 +48,27 @@ struct RoomPage {
 }
 
 impl RoomPage {
-    fn build(nav: &Navigator, id: i64, name: &str) -> ScrollArea {
+    fn build(nav: &Navigator, id: i64, name: &str) -> ui::Any {
         let path = app().tree().map(|t| crate::model::Index::new(&t).path_text(id)).unwrap_or_default();
-        let (root, body, head) = kit::titled(name, &path);
-        let photo = VBoxLayout::new();
-        body.add_widget(&photo);
-        let top = VBoxLayout::with_spacing(12);
-        top.add_widget(&ui::loading(&tr("Chargement…")));
-        body.add_widget(&top);
+        let (root, body, head, photo, top) = if IOS {
+            let l = glass::room_layout();
+            l.front.add_widget(&glass::title(name, &path));
+            (ui::any(&l.root), l.body, Headline::new(name, &path), l.back, l.front)
+        } else {
+            let (root, body, head) = kit::titled(name, &path);
+            let (photo, top) = (VBoxLayout::new(), VBoxLayout::with_spacing(12));
+            body.add_widget(&photo);
+            top.add_widget(&ui::loading(&tr("Chargement…")));
+            body.add_widget(&top);
+            (ui::any(&root), body, head, photo, top)
+        };
+        let below = VBoxLayout::with_spacing(12);
+        body.add_widget(&below);
+        // Sans titre dans la page : gardé pour `set`, et détruit avec elle
+        if IOS {
+            head.root.set_visible(false);
+            body.add_widget(&head.root);
+        }
         let (card, v) = kit::block();
         let me = Rc::new(RoomPage {
             nav: nav.clone(),
@@ -58,6 +76,9 @@ impl RoomPage {
             head,
             photo,
             top,
+            below,
+            state: Cell::new(RoomState::Unknown),
+            shown: Cell::new(None),
             inside: VBoxLayout::with_spacing(8),
             log: VBoxLayout::with_spacing(8),
             chart: LineChart::new(210),
@@ -77,7 +98,11 @@ impl RoomPage {
         body.add_widget(&me.inside);
         body.add_widget(&me.log);
         let m = me.clone();
-        own(&root, app().tree_changed.connect(move |_| m.load()));
+        own(&root, app().tree_changed.connect(move |_| {
+            // Page ouverte avant que l'arbre soit là : ses actions et sa photo
+            m.actions();
+            m.load()
+        }));
         me.actions();
         me.load();
         me.load_history();
@@ -117,6 +142,13 @@ impl RoomPage {
     }
 
     fn show_photo(&self, version: Option<i64>) {
+        let shown = Some((version, self.state.get()));
+        if self.shown.replace(shown) == shown {
+            return;
+        }
+        if IOS {
+            return glass::backdrop(&self.photo, self.id, version, self.state.get());
+        }
         self.photo.clear();
         let Some(v) = version else { return };
         let holder = self.photo.clone();
@@ -143,7 +175,8 @@ impl RoomPage {
                 }
                 Err(e) => {
                     me.top.clear();
-                    me.top.add_widget(&ui::message(&tr("Salle indisponible"), &e.message, Tone::Warning));
+                    me.below.clear();
+                    me.below.add_widget(&ui::message(&tr("Salle indisponible"), &e.message, Tone::Warning));
                 }
             },
         );
@@ -153,13 +186,19 @@ impl RoomPage {
         let Some(d) = self.detail.borrow().clone() else { return };
         let e = &d.element;
         let path = d.ancestors.iter().filter_map(|a| a.name.clone()).collect::<Vec<_>>().join(" › ");
-        self.head.set(&e.name(), &if path.is_empty() { e.kind.label() } else { path });
+        let path = if path.is_empty() { e.kind.label() } else { path };
+        self.head.set(&e.name(), &path);
         self.top.clear();
+        self.below.clear();
+        if IOS {
+            self.top.add_widget(&glass::title(&e.name(), &path));
+        }
         let state = RoomState::of(e.temperature, e.setpoint_value());
+        self.state.set(state);
         let manager = app().session().is_some_and(|s| s.manager()) && e.kind != RoomKind::Device && e.accessible;
         self.dial(&d, state, manager);
         if e.kind == RoomKind::Device && e.parent_id.is_none() {
-            self.top.add_widget(&ui::message(&tr("Non rattaché"), &tr("Ses mesures compteront dans la salle choisie et il recevra sa consigne."), Tone::Warning));
+            self.below.add_widget(&ui::message(&tr("Non rattaché"), &tr("Ses mesures compteront dans la salle choisie et il recevra sa consigne."), Tone::Warning));
         }
 
         self.inside.clear();
@@ -203,8 +242,15 @@ impl RoomPage {
         c.set_hexpand(true);
         c.set_accessible_name(&format!("{}, {}", format::with_symbol(e.temperature), look::label(state)));
         let (v, temp) = (value.clone(), e.temperature);
-        c.on_draw(move |w, h| draw_dial(w, h, temp, v.get(), state, lo, hi));
-        self.top.add_widget(&c);
+        c.on_draw(move |w, h| {
+            let f = if IOS { glass::draw_dial } else { draw_dial };
+            f(w, h, temp, v.get(), state, lo, hi)
+        });
+        if IOS {
+            self.top.add_widget(&glass::disc(&c));
+        } else {
+            self.top.add_widget(&c);
+        }
         let mut about = Vec::new();
         if let Some(at) = e.last_measurement.as_deref().and_then(format::parse_str) {
             about.push(tr1("Mesuré {0}", format::ago(Some(at))));
@@ -216,7 +262,7 @@ impl RoomPage {
             let l = Label::styled(&about.join(", "), TextStyle::Body);
             l.set_tone(Tone::Dim);
             l.set_halign(Align::Center);
-            self.top.add_widget(&l);
+            if IOS { &self.below } else { &self.top }.add_widget(&l);
         }
         if !manager {
             return;
@@ -227,7 +273,11 @@ impl RoomPage {
         for b in [&less, &plus] {
             b.set_style(ButtonStyle::Tonal);
             b.add_native_class("medium");
-            b.set_corner_radius(18);
+            if IOS {
+                glass::round_button(b);
+            } else {
+                b.set_corner_radius(18);
+            }
         }
         let text = |v: Option<f64>| match v {
             Some(v) => tr1("Régler sur {0}", format::with_symbol(Some(v))),
@@ -236,7 +286,11 @@ impl RoomPage {
         let send = kit::main_button(&text(value.get()));
         send.set_enabled(self.chosen.get().is_some());
         line.add_widget(&less);
-        line.add_widget(&send);
+        if IOS {
+            line.add_widget(&glass::send_button(&send));
+        } else {
+            line.add_widget(&send);
+        }
         line.add_widget(&plus);
         self.top.add_widget(&line);
         for (b, sign) in [(less, -1.0), (plus, 1.0)] {
@@ -257,7 +311,7 @@ impl RoomPage {
             let me = self.clone();
             let mut g = Group::new();
             g.switch(None, &tr("Forcer la consigne pour toutes les salles"), &tr("Remplace aussi celles des étages et des salles qu'il contient."), self.force.get(), move |on| me.force.set(on));
-            self.top.add_widget(&g.build());
+            self.below.add_widget(&g.build());
         }
         let me = self.clone();
         send.clicked().connect(move |_| {

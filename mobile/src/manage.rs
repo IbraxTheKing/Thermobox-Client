@@ -74,13 +74,14 @@ impl Manage {
         let root = Overlay::new();
         let column = VBoxLayout::with_spacing(12);
         let top = VBoxLayout::with_spacing(8);
-        top.set_margins(Margins { left: 16, top: 0, right: 16, bottom: 0 });
+        kit::clear_of_bars(&top, Margins { left: 16, top: if crate::app::IOS { 8 } else { 0 }, right: 16, bottom: 0 }, true, false);
         let head = Headline::new(&tr("Gérer"), "");
         top.add_widget(&head.root);
         column.add_widget(&top);
         let list = ListWidget::new();
         list.set_accessible_name(&tr("Gérer"));
         list.set_vexpand(true);
+        list.add_native_class("edge-to-edge");
         list.set_margins(Margins { left: 16, top: 0, right: 16, bottom: 0 });
         column.add_widget(&list);
         root.add_widget(&column);
@@ -110,7 +111,10 @@ impl Manage {
         add.set_style(ButtonStyle::Accent);
         add.add_native_class("fab");
         add.set_alignment(Align::End, Align::End);
-        add.set_margins(Margins { left: 0, top: 0, right: 16, bottom: 12 });
+        kit::clear_of_bars(&add, Margins { left: 0, top: 0, right: 16, bottom: 12 }, false, true);
+        if crate::app::IOS {
+            add.set_minimum_size(58, 58);
+        }
         root.add_widget(&add);
 
         let me = Rc::new(Manage {

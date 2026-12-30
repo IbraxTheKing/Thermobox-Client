@@ -15,6 +15,9 @@ use crate::store::{self, Account, Accounts, Preferences};
 pub use crate::work::spawn;
 use crate::{format, theme, ui};
 
+/// iPhone et iPad.
+pub const IOS: bool = cfg!(target_os = "ios");
+
 #[derive(Clone)]
 pub struct Session {
     pub api: Api,
@@ -134,12 +137,15 @@ impl OrToast for nativeui::PlatformResult<()> {
 impl App {
     pub fn start(application: Application, prefs: Preferences) {
         let win = MainWindow::new();
-        // Sous Android, une fenêtre sans titre n'a pas de barre du haut.
-        if !cfg!(target_os = "android") {
+        // Sur téléphone, le titre est dans la page : une fenêtre sans titre n'a
+        // pas de barre du haut.
+        if !cfg!(any(target_os = "android", target_os = "ios")) {
             win.set_window_title("ThermoBox");
         }
         // Formes, titres et barre flottante de Material 3 Expressive
         win.add_native_class("expressive");
+        // iOS : contenu bord à bord sous les barres en verre
+        win.add_native_class("tabs");
         win.resize(400, 820);
         let info = ScreenInfo::of(&win);
         let host = VBoxLayout::new();
@@ -168,7 +174,7 @@ impl App {
         APP.with(|a| *a.borrow_mut() = Some(me.clone()));
         api::tls::set_pins(&store::load_pins());
         theme::apply();
-        win.set_central_widget(&SafeArea::new(&info, &host));
+        win.set_central_widget(&if IOS { SafeArea::sides(&info, &host) } else { SafeArea::new(&info, &host) });
 
         // Le retour sur l'écran de connexion : les onglets ont le leur.
         win.back_requested().connect(|_| {
@@ -261,6 +267,9 @@ impl App {
     // ── Session ─────────────────────────────────────────────────────────
 
     fn show(&self, w: &impl Widget) {
+        if IOS && self.tabs.borrow().is_some() {
+            self.win.set_navigation(Vec::new(), Vec::new());
+        }
         *self.tabs.borrow_mut() = None;
         *self.refresh.borrow_mut() = None;
         self.win.set_actions(&[]);
@@ -372,6 +381,7 @@ impl App {
     fn enter(&self) {
         let Some(s) = self.session() else { return };
         self.actions.borrow_mut().clear();
+        // Une session rouverte : les onglets d'avant s'en vont avant les nouveaux.
         let tabs = AdaptiveTabs::new(&self.info);
         let mut navs: Vec<Navigator> = Vec::new();
         let mut tab = |title: &str, icon, nav: Navigator| {
@@ -385,6 +395,10 @@ impl App {
         }
         tab(&tr("Plus"), StandardIcon::Settings, crate::account::tab());
         self.show(&tabs);
+        // Après `show`, qui retire la barre de l'écran précédent
+        if tabs.use_system_bar(&self.win) {
+            tabs.set_search(&tr("Rechercher une salle"), crate::glass::search);
+        }
         tabs.handle_back(&self.win);
         // La barre du haut porte le titre et les actions de l'écran affiché.
         let title: Rc<dyn Fn()> = {
@@ -392,7 +406,8 @@ impl App {
             Rc::new(move || {
                 let a = app();
                 let Some(n) = t.current().and_then(|i| navs.get(i)) else { return };
-                a.win.set_page_title(&n.title());
+                // iOS : le grand titre de la page suffit.
+                a.win.set_page_title(if IOS { String::new() } else { n.title() }.as_str());
                 let list = n.route().and_then(|r| a.actions.borrow().get(&r).cloned()).unwrap_or_default();
                 let list: Vec<Action> = list
                     .iter()
@@ -425,6 +440,14 @@ impl App {
         self.poll.start();
         crate::notify::start();
         crate::guide::maybe_start();
+    }
+
+    /// Affiche un onglet.
+    pub fn show_tab(&self, i: usize) {
+        let t = self.tabs.borrow().clone();
+        if let Some(t) = t {
+            t.set_current(i);
+        }
     }
 
     /// Actions de la barre du haut pour l'écran de route `route`.
