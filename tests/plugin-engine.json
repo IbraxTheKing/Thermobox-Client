@@ -77,6 +77,8 @@
     { "template": { "rows": { "for": "rooms", "as": "r", "item": { "id": "{{r.id}}", "ok": "{{r.on}}" } } }, "gives": { "rows": [{ "id": 1, "ok": true }, { "id": 2, "ok": false }, { "id": 3, "ok": true }] } },
     { "template": { "rows": { "for": "n", "item": "{{item}}" } }, "gives": { "rows": [] } },
     { "template": [{ "for": "o.deep.x", "as": "a", "item": "{{a}}" }, "{{a}}"], "gives": [10, 20, 30, 2] },
+    { "template": "{{ with(o.deep, 7, a) }}", "gives": { "x": [10, 20, 30], "7": 2 } },
+    { "template": "{{ with(n, 'k', s)['k'] }}", "gives": "Salle" },
     { "template": "", "gives": "" }
   ],
   "refused": ["{{ a", "{{ }}", "{{ a + }}", "{{ a b }}", "{{ nope(1) }}", "{{ len() }}", "{{ a = 2 }}", "{{ 'x }}", "{{ a.1 }}", "{{ a; b }}", { "if": 3 }, { "for": "l", "as": "a b" }],

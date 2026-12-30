@@ -62,6 +62,20 @@ impl Manifest {
         self.view.is_some()
     }
 
+    /// L'index d'un dépôt le dit (`clients`, écrit par `plugin:pack`).
+    pub fn for_native(&self) -> bool {
+        self.clients.iter().flatten().any(|c| c == "native")
+    }
+
+    /// Ses catégories, sinon devinées comme le client Angular.
+    pub fn kinds(&self) -> Vec<String> {
+        match &self.categories {
+            Some(c) if !c.is_empty() => c.clone(),
+            _ if self.theme.is_some() || (!self.permissions.is_empty() && self.permissions.iter().all(|p| p == "ui.theme")) => vec!["theme".into()],
+            _ => vec!["feature".into()],
+        }
+    }
+
     /// Il tourne sur ce système (`platforms` absent : tous).
     pub fn runs_here(&self) -> bool {
         let os = if cfg!(target_os = "windows") {
@@ -247,6 +261,9 @@ pub fn permission_label(p: &str) -> String {
         "ui.pages" => tr("Ajouter des pages à la navigation"),
         "ui.panels" => tr("Ajouter des panneaux dans l'Aperçu et les salles"),
         "notifications" => tr("Afficher des notifications"),
+        "ui.theme" => tr("Modifier l'apparence de toute l'application"),
+        "ui.mode" => tr("Afficher le mode Pro ou Maison sur cet appareil, quel que soit le choix du serveur"),
+        "ui.tabs" => tr("Ouvrir les pages dans des onglets"),
         other => other.to_string(),
     }
 }

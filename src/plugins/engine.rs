@@ -91,7 +91,7 @@ enum Expr {
 }
 
 /// Fonctions : nom, arguments au moins et au plus.
-const FUNCTIONS: [(&str, usize, usize); 35] = [
+const FUNCTIONS: [(&str, usize, usize); 36] = [
     ("len", 1, 1),
     ("round", 1, 2),
     ("floor", 1, 1),
@@ -127,6 +127,7 @@ const FUNCTIONS: [(&str, usize, usize); 35] = [
     ("now", 0, 0),
     ("fixed", 2, 2),
     ("list", 0, 20),
+    ("with", 3, 3),
 ];
 
 struct Parser {
@@ -518,6 +519,16 @@ impl Scope<'_> {
             }
             "remove" => json!(list().iter().filter(|v| !same(v, &a[1])).cloned().collect::<Vec<_>>()),
             "list" => json!(a),
+            // Un objet avec une clé changée : une note par salle, par son identifiant
+            "with" => {
+                let mut o = a[0].as_object().cloned().unwrap_or_default();
+                match &a[1] {
+                    Value::String(k) => drop(o.insert(k.clone(), a[2].clone())),
+                    k @ (Value::Number(_) | Value::Bool(_)) => drop(o.insert(k.to_string(), a[2].clone())),
+                    _ => {}
+                }
+                Value::Object(o)
+            }
             "lower" => string(&|s| s.to_lowercase()),
             "upper" => string(&|s| s.to_uppercase()),
             "trim" => string(&|s| s.trim().to_string()),

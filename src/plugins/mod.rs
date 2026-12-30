@@ -11,6 +11,7 @@
 pub mod components;
 mod engine;
 pub mod package;
+pub mod repos;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -38,7 +39,7 @@ fn dir() -> PathBuf {
 #[serde(rename_all = "camelCase")]
 struct Saved {
     enabled: bool,
-    /// « archive », ou « server:<API> » (la partie client d'un plugin de ce serveur).
+    /// L'adresse de son dépôt, « archive », ou « server:<API> » (la partie client d'un plugin de ce serveur).
     source: String,
     sha256: String,
     installed_at: String,
@@ -52,6 +53,9 @@ struct State {
     /// Les serveurs dont cet appareil accepte les plugins.
     #[serde(default)]
     accepted_servers: Vec<String>,
+    /// Les dépôts ajoutés, en plus de l'officiel.
+    #[serde(default)]
+    repositories: Vec<String>,
 }
 
 fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -153,6 +157,9 @@ struct Host {
     /// Ce que le serveur connecté offre (None : pas de plugins serveur).
     server_parts: Option<Vec<ServerPart>>,
     syncing: bool,
+    repos: Vec<repos::Repo>,
+    /// Dépôts en cours de lecture.
+    reading: usize,
     /// Rappelé quand la liste change (la page Plugins).
     on_change: Vec<Rc<dyn Fn()>>,
 }
@@ -401,7 +408,7 @@ fn note(id: &str, why: &str) {
     });
 }
 
-fn plugin(id: &str) -> Option<Installed> {
+pub fn plugin(id: &str) -> Option<Installed> {
     with(|h| {
         h.installed
             .iter()
@@ -719,7 +726,7 @@ fn act(instance: &str, action: &str, from: usize, event: Rc<Value>) {
                     });
                     if let Some(kept) = kept {
                         let mut all = read_storage(&owner);
-                        all.insert(page.id.clone(), Value::Object(kept));
+                        all.extend(kept);
                         let b = serde_json::to_vec(&all).unwrap_or_default();
                         if b.len() <= 1024 * 1024 {
                             let _ = write_atomic(&storage_path(&owner), &b);
@@ -796,9 +803,9 @@ fn act(instance: &str, action: &str, from: usize, event: Rc<Value>) {
 fn open_view(plugin: &str, view: &str, context: Value, body: &VBoxLayout) -> String {
     let page = page_of(plugin, view).map(|(_, p)| p);
     let mut state = page.as_ref().map(|p| p.state.clone()).unwrap_or_default();
-    if let Some(Value::Object(kept)) = read_storage(plugin).remove(view) {
-        state.extend(kept);
-    }
+    // Partagé par les vues du plugin
+    let keep = page.as_ref().map(|p| p.remember.clone()).unwrap_or_default();
+    state.extend(read_storage(plugin).into_iter().filter(|(k, _)| keep.contains(k)));
     let instance = with(|h| {
         h.seq += 1;
         format!("v{}", h.seq)
@@ -1051,19 +1058,22 @@ fn put(p: Installed, bytes: Option<&[u8]>) -> Result<(), String> {
     Ok(())
 }
 
-/// Installe une archive choisie par l'utilisateur (après son accord sur les permissions).
-pub fn install_archive(bytes: &[u8]) -> Result<Package, String> {
+/// Installe une archive, ou met à jour (après l'accord de l'utilisateur sur les
+/// permissions). `source` : « archive » ou l'adresse du dépôt.
+pub fn install(bytes: &[u8], source: &str) -> Result<Package, String> {
     let pkg = package::read(bytes)?;
+    let mut enabled = true;
     if let Some(old) = plugin(&pkg.manifest.id) {
         if old.from_server() {
             return Err(tr("Un plugin du serveur porte déjà cet identifiant"));
         }
+        enabled = old.enabled;
     }
     put(
         Installed {
             pkg: pkg.clone(),
-            enabled: true,
-            source: "archive".into(),
+            enabled,
+            source: source.into(),
         },
         Some(bytes),
     )?;

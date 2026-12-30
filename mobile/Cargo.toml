@@ -17,9 +17,9 @@ name = "thermobox-mobile"
 path = "src/main.rs"
 
 [dependencies]
-nativeui = { git = "https://github.com/IbraxTheKing/nativeui", rev = "72bf7e54a5a0022038abda96b8f00fa821bdcd0e" }
-nativeui-mobile = { git = "https://github.com/IbraxTheKing/nativeui", rev = "72bf7e54a5a0022038abda96b8f00fa821bdcd0e" }
-nativeui-core = { git = "https://github.com/IbraxTheKing/nativeui", rev = "72bf7e54a5a0022038abda96b8f00fa821bdcd0e" }
+nativeui = { git = "https://github.com/IbraxTheKing/nativeui", rev = "8b75071f15760222c530a86706057e1afb3ac10f" }
+nativeui-mobile = { git = "https://github.com/IbraxTheKing/nativeui", rev = "8b75071f15760222c530a86706057e1afb3ac10f" }
+nativeui-core = { git = "https://github.com/IbraxTheKing/nativeui", rev = "8b75071f15760222c530a86706057e1afb3ac10f" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "2.12", default-features = false, features = ["tls", "json", "gzip"] }
