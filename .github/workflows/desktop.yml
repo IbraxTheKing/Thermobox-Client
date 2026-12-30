@@ -4,7 +4,8 @@ name: Desktop apps
 # Angular client (its desktop.yml):
 #
 #   Windows  x64 installer (Inno Setup, for the current user, no administrator rights):
-#            -windows-x64-setup.exe, with the Windows App Runtime installer inside.
+#            -windows-x64-setup.exe. WinUI 3 is beside the app, cut down to what it uses
+#            (tools/windows/autonome.py of NativeUI): nothing else to install on the PC.
 #   macOS    universal (Apple silicon and Intel): ThermoBox.app in a .dmg, and in a .app.zip the
 #            app updates itself with. Signed ad hoc (right click › Ouvrir the first time) unless
 #            the APPLE_* secrets give a Developer ID certificate, then notarized too.
@@ -153,44 +154,12 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo test --release --locked
 
-      # NativeUI normally stages this DLL in target/release via its build.rs.
-      # Ensure it is present before Inno Setup (the NuGet cache is the authoritative fallback).
-      - name: Stage Windows App Runtime bootstrap DLL
+      # WinUI 3 beside the app, instead of the installer of the Windows App Runtime (120 MB)
+      - name: Windows, self-contained
         if: runner.os == 'Windows'
-        shell: pwsh
         run: |
-          $dllName = "Microsoft.WindowsAppRuntime.Bootstrap.dll"
-          $destination = Join-Path $env:GITHUB_WORKSPACE "target\release\$dllName"
-          if (-not (Test-Path $destination)) {
-            $cached = Join-Path $env:GITHUB_WORKSPACE "target\winappsdk\2.7.2\runtimes\win-x64\native\$dllName"
-            if (-not (Test-Path $cached)) {
-              $package = Join-Path $env:RUNNER_TEMP "microsoft.windowsappsdk.foundation.2.7.2.nupkg"
-              $extract = Join-Path $env:RUNNER_TEMP "windowsappsdk-foundation-2.7.2"
-              Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.windowsappsdk.foundation/2.7.2/microsoft.windowsappsdk.foundation.2.7.2.nupkg" -OutFile $package
-              Expand-Archive -LiteralPath $package -DestinationPath $extract -Force
-              $cached = Join-Path $extract "runtimes\win-x64\native\$dllName"
-            }
-            if (-not (Test-Path $cached)) {
-              Write-Error "Windows App SDK 2.7.2 package does not contain $dllName for win-x64."
-              exit 1
-            }
-            New-Item -ItemType Directory -Force (Split-Path $destination) | Out-Null
-            Copy-Item -LiteralPath $cached -Destination $destination -Force
-          }
-          if (-not (Test-Path $destination)) {
-            Write-Error "$dllName was not staged in target/release."
-            exit 1
-          }
-          Write-Host "Staged $dllName ($((Get-Item $destination).Length) bytes)."
-
-      # Windows App Runtime (WinUI 3), installed with the app when missing
-      - name: Windows App Runtime installer
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/windowsappruntimeinstall-x64.exe" \
-            https://aka.ms/windowsappsdk/2.7/latest/windowsappruntimeinstall-x64.exe
-          ls -l "$RUNNER_TEMP/windowsappruntimeinstall-x64.exe"
+          crate=$(cargo metadata --format-version 1 --locked | python -c 'import json,sys; print(next(p["manifest_path"] for p in json.load(sys.stdin)["packages"] if p["name"] == "nativeui").replace("\\", "/"))')
+          python "$(dirname "$crate")/../../tools/windows/autonome.py" target/release/thermobox.exe staged --langues fr-FR,en-US
 
       - name: Installer of Windows
         if: runner.os == 'Windows'
@@ -200,15 +169,19 @@ jobs:
           if (-not (Test-Path $iscc)) {
             choco install innosetup -y --no-progress
           }
-          $runtime = "$env:RUNNER_TEMP\windowsappruntimeinstall-x64.exe"
           $isccArgs = @(
             "/DAppVersion=${{ steps.version.outputs.version }}",
-            "/DBinDir=$env:GITHUB_WORKSPACE\target\release",
+            "/DBinDir=$env:GITHUB_WORKSPACE\staged",
             "/DOutputDir=$env:GITHUB_WORKSPACE\deliverables"
           )
-          if (Test-Path $runtime) { $isccArgs += "/DRuntime=$runtime" } else { Write-Output "::warning::Without the Windows App Runtime installer" }
           & $iscc @isccArgs packaging\windows\thermobox.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # Installed as on a PC, without the Windows App Runtime, and started
+      - name: Installed and started
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: packaging\windows\essai.ps1 (Get-Item deliverables\*-setup.exe).FullName
 
       - name: Signing certificate of macOS
         if: runner.os == 'macOS'
