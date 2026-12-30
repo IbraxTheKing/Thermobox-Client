@@ -37,7 +37,6 @@ fn safe(url: &str) -> bool {
 #[derive(Clone, Debug)]
 pub struct Entry {
     pub manifest: Manifest,
-    pub min_client: Option<String>,
     pub download: String,
     pub sha256: String,
     pub icon: Option<String>,
@@ -132,7 +131,7 @@ fn index(bytes: &[u8]) -> Result<(Option<String>, Vec<Entry>), String> {
         (manifest.icon, manifest.main, manifest.view, manifest.theme) = (None, None, None, None);
         package::check(&manifest).ok()?;
         let hash = sha256.len() == 64 && sha256.bytes().all(|c| c.is_ascii_hexdigit());
-        (hash && safe(&download)).then(|| Entry { min_client: text("minClient"), icon: text("icon").filter(|u| safe(u)), manifest, download, sha256 })
+        (hash && safe(&download)).then(|| Entry { icon: text("icon").filter(|u| safe(u)), manifest, download, sha256 })
     };
     let name = i.name.map(|n| n.chars().take(80).collect());
     Ok((name, i.plugins.into_iter().take(500).filter_map(entry).collect()))
@@ -196,7 +195,9 @@ fn keep() {
     save_state(&s);
 }
 
-/// Pourquoi ce plugin ne peut pas être installé ici.
+/// Pourquoi ce plugin ne peut pas être installé ici. `minClient` est une version
+/// du client Angular, numéroté à part : ce qu'un plugin attend de ce client-ci,
+/// c'est le `format` de son `view.json`, vérifié à l'installation.
 pub fn refusal(e: &Entry) -> Option<String> {
     if !e.manifest.for_native() {
         return Some(tr("Client Angular seulement"));
@@ -204,14 +205,7 @@ pub fn refusal(e: &Entry) -> Option<String> {
     if !e.manifest.runs_here() {
         return Some(tr("Pas pour ce système"));
     }
-    needs(e.min_client.as_deref()).map(|v| tr1("Demande la version {0}", v))
-}
-
-/// La version du client qu'il faut, si celle-ci est trop ancienne.
-fn needs(min: Option<&str>) -> Option<String> {
-    let need = Version::read(min?)?;
-    let mine = Version::read(crate::update::installed())?;
-    (mine < need).then_some(need.tag)
+    None
 }
 
 /// Télécharge l'archive et la vérifie ; à accepter ensuite par l'utilisateur.

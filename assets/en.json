@@ -1602,7 +1602,6 @@
 "Ceux des dépôts sont faits pour le client Angular : ils contiennent du code, ou changent son apparence.": "Those of the repositories are made for the Angular client: they contain code, or change its look.",
 "Client Angular seulement": "Angular client only",
 "Continuer": "Continue",
-"Demande la version {0}": "Needs version {0}",
 "Des pages et des panneaux ajoutés à l'application. Un plugin les décrit, sans code : il ne fait que ce que ses permissions disent.": "Pages and panels added to the app. A plugin describes them, without code: it only does what its permissions say.",
 "Du serveur": "From the server",
 "Dépôt illisible": "Repository unreadable",
