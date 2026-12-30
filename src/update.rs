@@ -91,7 +91,8 @@ pub struct Version {
 }
 
 impl Version {
-    /// « 26.12.1 », « v26.12.1-beta.2 », « 26.12.1-nightly-4 ».
+    /// « 26.12.1 », « v26.12.1-beta.2 », « 26.12.1-nightly-4 » ; sans correctif,
+    /// « 27.1-beta.5 » est 27.1.0-beta.5, comme dans le client Angular.
     pub fn read(tag: &str) -> Option<Version> {
         let t = tag.trim().trim_start_matches(['v', 'V']);
         let (core, pre) = match t.split_once('-') {
@@ -99,7 +100,7 @@ impl Version {
             None => (t, None),
         };
         let mut it = core.split('.').map(|p| p.parse::<u32>());
-        let core = (it.next()?.ok()?, it.next()?.ok()?, it.next()?.ok()?);
+        let core = (it.next()?.ok()?, it.next()?.ok()?, it.next().unwrap_or(Ok(0)).ok()?);
         if it.next().is_some() {
             return None;
         }
@@ -687,7 +688,14 @@ mod tests {
         assert!(v("26.12.9") < v("27.01.0"));
         assert!(v("26.12.1-beta.2") < v("26.12.1-beta.10"));
         assert_eq!(v("v26.12.1-nightly-4").cmp(&v("26.12.1-nightly.4")), Ordering::Equal);
-        assert!(Version::read("26.12").is_none());
+        // Les versions publiées depuis janvier
+        assert!(v("27.1-beta.5") < v("27.1-beta.6"));
+        assert!(v("27.1-beta.5") < v("27.1.0"));
+        assert!(v("27.1") < v("27.1.1-nightly.1"));
+        assert!(v("26.12.0-nightly.3") < v("27.1-beta.5"));
+        assert!(Version::read("27").is_none());
+        assert!(Version::read("27.x").is_none());
+        assert!(Version::read("27.1.0.1").is_none());
         assert!(Version::read("26.12.1-foo.1").is_none());
     }
 
