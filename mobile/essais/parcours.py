@@ -38,8 +38,26 @@ def center(n):
     return (a + c) // 2, (b + d) // 2
 
 
+def clear_system_alert(l):
+    """Closes « … isn't responding » of an app of the emulator, opened before the settings below."""
+    who = next((n.get('text') for n in l if "isn't responding" in (n.get('text') or '')), None)
+    if not who:
+        return False
+    if 'thermobox' in who.lower():
+        shot('echec')
+        sys.exit(who)
+    x, y = center(next(n for n in l if n.get('text') == 'Close app'))
+    print('closed:', who)
+    sh(f'input tap {x} {y}')
+    time.sleep(2)
+    return True
+
+
 def find(*texts, exact=True):
-    for n in nodes():
+    l = nodes()
+    if clear_system_alert(l):
+        l = nodes()
+    for n in l:
         for v in (n.get('text') or '', n.get('content-desc') or ''):
             if any(v == t if exact else t in v for t in texts):
                 return n
@@ -99,7 +117,8 @@ def step(name, *check, exact=True):
 
 
 print(sh('getprop ro.build.version.release'), sh('wm size'))
-sh('settings put global window_animation_scale 1; logcat -c')
+# The emulator's own apps may hang: their dialogs would cover the screen
+sh('settings put global hide_error_dialogs 1; settings put global window_animation_scale 1; logcat -c')
 start = sh(f'am start -W -n {APP}/org.nativeui.NativeUiActivity')
 t = re.search(r'TotalTime: (\d+)', start)
 print(start)

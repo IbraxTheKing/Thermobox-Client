@@ -21,16 +21,6 @@ pub const PERMISSIONS: [&str; 9] = [
     "ui.tabs",
     "notifications",
 ];
-/// Celles des deux clients : un plugin qui n'en demande pas d'autre tourne ici aussi.
-pub const UNIVERSAL: [&str; 6] = [
-    "server.read",
-    "server.write",
-    "account",
-    "ui.pages",
-    "ui.panels",
-    "notifications",
-];
-
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Manifest {
@@ -45,6 +35,9 @@ pub struct Manifest {
     pub homepage: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub main: Option<String>,
+    /// Ses pages décrites sans code (`view.json`) : il tourne dans les deux clients.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -64,19 +57,23 @@ impl Manifest {
         self.main.as_deref().unwrap_or("main.js")
     }
 
-    /// Il tourne dans ce client : il le dit (`clients`), ou il ne demande rien que
-    /// le client Angular est seul à avoir (un thème, le mode Pro / Maison, les onglets).
+    /// Il tourne dans ce client : tout y est décrit, rien n'y est du code.
     pub fn universal(&self) -> bool {
-        if let Some(c) = &self.clients {
-            if !c.is_empty() {
-                return c.iter().any(|x| x == "native");
-            }
+        self.view.is_some()
+    }
+
+    /// L'index d'un dépôt le dit (`clients`, écrit par `plugin:pack`).
+    pub fn for_native(&self) -> bool {
+        self.clients.iter().flatten().any(|c| c == "native")
+    }
+
+    /// Ses catégories, sinon devinées comme le client Angular.
+    pub fn kinds(&self) -> Vec<String> {
+        match &self.categories {
+            Some(c) if !c.is_empty() => c.clone(),
+            _ if self.theme.is_some() || (!self.permissions.is_empty() && self.permissions.iter().all(|p| p == "ui.theme")) => vec!["theme".into()],
+            _ => vec!["feature".into()],
         }
-        self.theme.is_none()
-            && self
-                .permissions
-                .iter()
-                .all(|p| UNIVERSAL.contains(&p.as_str()))
     }
 
     /// Il tourne sur ce système (`platforms` absent : tous).
@@ -203,11 +200,12 @@ pub fn read(bytes: &[u8]) -> Result<Package, String> {
     )
     .map_err(|_| tr("plugin.json n'est pas du JSON valide"))?;
     check(&manifest)?;
-    if !files.contains_key(manifest.main()) {
-        return Err(tr1(
-            "Le code du plugin ({0}) manque dans l'archive",
-            manifest.main(),
-        ));
+    let start = manifest.view.as_deref().unwrap_or(manifest.main());
+    let Some(first) = files.get(start) else {
+        return Err(tr1("{0} manque dans l'archive", start));
+    };
+    if manifest.view.is_some() {
+        super::engine::read(&String::from_utf8_lossy(first))?;
     }
     Ok(Package {
         manifest,
@@ -239,7 +237,7 @@ pub fn check(m: &Manifest) -> Result<(), String> {
             return Err(tr("Client inconnu dans plugin.json (angular, native)"));
         }
     }
-    for f in [m.main.as_deref(), m.theme.as_deref(), m.icon.as_deref()]
+    for f in [m.main.as_deref(), m.view.as_deref(), m.theme.as_deref(), m.icon.as_deref()]
         .into_iter()
         .flatten()
     {
@@ -263,6 +261,9 @@ pub fn permission_label(p: &str) -> String {
         "ui.pages" => tr("Ajouter des pages à la navigation"),
         "ui.panels" => tr("Ajouter des panneaux dans l'Aperçu et les salles"),
         "notifications" => tr("Afficher des notifications"),
+        "ui.theme" => tr("Modifier l'apparence de toute l'application"),
+        "ui.mode" => tr("Afficher le mode Pro ou Maison sur cet appareil, quel que soit le choix du serveur"),
+        "ui.tabs" => tr("Ouvrir les pages dans des onglets"),
         other => other.to_string(),
     }
 }

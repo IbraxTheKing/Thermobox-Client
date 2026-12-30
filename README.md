@@ -110,20 +110,22 @@ elle vérifie seulement le SHA-256. Signature macOS facultative : secrets
 
 ## Plugins
 
-Le client natif fait tourner les mêmes plugins que le client Angular (`.tbplugin`), dès qu'ils sont
-**universels** : leurs vues sont des composants déclaratifs (`view.show([...])`, dessinés ici avec
-les widgets du système), et ils ne demandent rien que le client Angular est seul à avoir (thème,
-HTML, mode Pro / Maison, onglets). Rien n'est à réécrire pour ce client.
+Un plugin (`.tbplugin`) **sans code** tourne dans ce client et dans le client Angular : son `view.json`
+décrit des pages et des panneaux (données à lire, état, actions, composants), et chaque client les
+dessine avec ses propres contrôles. Ce qu'il faut calculer davantage se fait dans un plugin serveur.
 
-- Leur JavaScript tourne dans **QuickJS** (embarqué, sur un fil par plugin) : rien que le langage et
-  `thermobox`, aucun réseau ni fichier ; 32 Mo, 5 s de calcul d'affilée au plus.
-- Chaque appel est vérifié contre les permissions du plugin, et les composants avec les mêmes règles
-  que le client Angular (`src/plugins/components.rs`, `plugin-components.ts` là-bas).
-- **Plugins** dans la navigation : installer une archive, activer, retirer ; « Accepter les plugins
-  du serveur » (ThermoBox 27.1) pour les parties client des plugins du serveur connecté.
+- Aucun moteur JavaScript ici : `src/plugins/engine.rs` lit `view.json` et ses petites expressions
+  `{{ … }}`, bornées et sans boucle. Les plugins avec du code (thèmes, HTML, onglets) restent au
+  client Angular.
+- Le même moteur là-bas (`plugin-engine.ts`) ; les deux passent les mêmes cas, `tests/plugin-engine.json`
+  (à garder identique à `plugin-engine.cases.json`).
+- Chaque requête est vérifiée contre les permissions du plugin (`src/plugins/mod.rs`), et les
+  composants avec les mêmes règles (`src/plugins/components.rs`).
+- **Plugins** dans la navigation : installés, ceux des dépôts (l'officiel et ceux qu'on ajoute,
+  SHA-256 vérifié, mises à jour), archive du disque, et ceux du serveur connecté (ThermoBox 27.1).
 - Sur l'appareil : `plugins/` du dossier des réglages (archives, `state.json`, `data/<id>.json`).
 
-La documentation des plugins (API, composants) est celle du client Angular : `docs/plugins.md`.
+Écrire un plugin : `docs/plugins.md` du client Angular.
 
 ## Organisation
 

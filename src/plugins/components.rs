@@ -82,7 +82,8 @@ pub fn icon(name: &str) -> StandardIcon {
         "thermometer" | "gauge" => StandardIcon::Thermometer,
         "sun" | "fire" => StandardIcon::Sun,
         "moon" => StandardIcon::Moon,
-        "cloud" | "rain" | "snow" | "cloud-download" => StandardIcon::CloudDownload,
+        "cloud" | "rain" | "snow" => StandardIcon::Cloud,
+        "cloud-download" => StandardIcon::CloudDownload,
         "wind" | "forward" => StandardIcon::Activity,
         "drop" | "tint" => StandardIcon::Activity,
         "bolt" => StandardIcon::Performance,
@@ -922,7 +923,7 @@ fn node(n: &Value, ctx: &Ctx) -> Option<crate::app::Any> {
                     let k = c["key"].as_str().unwrap_or_default();
                     let l = Label::styled(
                         &value_text(r.get(k).unwrap_or(&Value::Null), false),
-                        TextStyle::Numeric,
+                        if j == 0 { TextStyle::Strong } else { TextStyle::Body },
                     );
                     if c.get("align").and_then(|a| a.as_str()) == Some("end") {
                         l.set_halign(Align::End);
