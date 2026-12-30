@@ -1,16 +1,15 @@
-//! Les plugins du client natif — les mêmes que ceux du client Angular
-//! (`src/app/plugins/`) : une archive `.tbplugin`, son JavaScript (ici dans
-//! QuickJS, `js.rs`), l'API `thermobox` et les composants déclaratifs
-//! (`components.rs`). Ne tournent ici que les plugins **universels** : ceux qui
-//! ajoutent une fonctionnalité (les thèmes, le HTML, le mode Pro / Maison et les
-//! onglets sont l'apparence du client Angular).
+//! Les plugins du client natif — les mêmes archives `.tbplugin` que le client
+//! Angular (`src/app/plugins/`). Ne tournent ici que les plugins **sans code** :
+//! `view.json` décrit leurs pages et panneaux (`engine.rs`), dessinés avec les
+//! widgets du système (`components.rs`). Aucun JavaScript : ceux qui en ont
+//! (thèmes, HTML, onglets) sont l'apparence du client Angular.
 //!
-//! Comme là-bas : chaque appel du plugin est vérifié contre ses permissions,
-//! les parties client des plugins du serveur ne tournent que connecté à ce
-//! serveur et une fois acceptées sur cet appareil.
+//! Chaque requête est vérifiée contre les permissions du plugin ; les parties
+//! client des plugins du serveur ne tournent que connecté à ce serveur et une
+//! fois acceptées sur cet appareil.
 
 pub mod components;
-mod js;
+mod engine;
 pub mod package;
 
 use std::cell::RefCell;
@@ -24,9 +23,9 @@ use serde_json::{json, Map, Value};
 
 use crate::app::{app, request, Page};
 use crate::i18n::{tr, tr1};
-use crate::ui;
+use crate::{format, ui};
 use components::Ctx;
-use js::{Js, Outgoing};
+use engine::{From, Local, Plan, Request, Scope, Step, Wanted};
 use package::Package;
 
 // ── Sur l'appareil ──────────────────────────────────────────────────────
@@ -129,18 +128,26 @@ struct OpenView {
     context: Value,
     body: VBoxLayout,
     values: Rc<RefCell<Map<String, Value>>>,
+    state: Map<String, Value>,
+    data: Map<String, Value>,
+    errors: Map<String, Value>,
+    /// La dernière demande de chaque source, et son numéro.
+    asked: HashMap<String, Wanted>,
+    tickets: HashMap<String, u64>,
+    /// Requêtes en route.
+    waiting: usize,
+    _refresh: Option<Timer>,
 }
 
 #[derive(Default)]
 struct Host {
     installed: Vec<Installed>,
-    running: HashMap<String, Js>,
+    running: HashMap<String, Rc<Plan>>,
     errors: HashMap<String, String>,
     pages: Vec<PageDef>,
     panels: Vec<PanelDef>,
     views: HashMap<String, OpenView>,
     seq: u64,
-    tx: Option<nativeui::Sender<(String, Outgoing)>>,
     /// Les pages déjà inscrites dans la fenêtre (une fois chacune).
     routes: HashMap<String, &'static str>,
     /// Ce que le serveur connecté offre (None : pas de plugins serveur).
@@ -199,7 +206,7 @@ pub fn syncing() -> bool {
 }
 
 /// Préférences › Support des plugins. Désactivé (le choix de départ), rien n'est
-/// lu ni démarré : ni archive en mémoire, ni fil QuickJS, ni requête.
+/// lu ni démarré : ni archive en mémoire, ni requête.
 pub fn enabled() -> bool {
     let chosen = app().prefs.borrow().plugins;
     chosen.unwrap_or_else(|| {
@@ -220,10 +227,7 @@ pub fn set_support(on: bool) {
         }
     } else {
         stop_all();
-        with(|h| {
-            h.installed.clear();
-            h.tx = None;
-        });
+        with(|h| h.installed.clear());
     }
     a.update_navigation();
     changed();
@@ -235,8 +239,6 @@ pub fn init() {
     if !enabled() {
         return;
     }
-    let (tx, rx) = nativeui::channel::<(String, Outgoing)>();
-    rx.attach(|(id, m)| receive(&id, m));
     let state = load_state();
     let mut list = Vec::new();
     for (id, s) in &state.plugins {
@@ -259,10 +261,7 @@ pub fn init() {
             .to_lowercase()
             .cmp(&b.pkg.manifest.name.to_lowercase())
     });
-    with(|h| {
-        h.installed = list;
-        h.tx = Some(tx);
-    });
+    with(|h| h.installed = list);
 }
 
 fn current_base() -> Option<String> {
@@ -280,7 +279,7 @@ pub fn server_accepted() -> bool {
 pub fn why_not(p: &Installed) -> Option<String> {
     if !p.pkg.manifest.universal() {
         return Some(tr(
-            "Plugin du client Angular seulement (thème, HTML, mode ou onglets)",
+            "Plugin du client Angular seulement (il contient du code, ou change son apparence)",
         ));
     }
     if !p.pkg.manifest.runs_here() {
@@ -328,26 +327,50 @@ fn start(p: &Installed) {
     if with(|h| h.running.contains_key(&id)) || why_not(p).is_some() {
         return;
     }
-    let Some(code) = p.pkg.text(p.pkg.manifest.main()) else {
+    let Some(view) = p.pkg.manifest.view.as_deref().and_then(|v| p.pkg.text(v)) else {
         return;
     };
-    let Some(tx) = with(|h| h.tx.clone()) else {
-        return;
+    let plan = match engine::read(&view) {
+        Ok(plan) => Rc::new(plan),
+        Err(e) => return note(&id, &e),
     };
-    let (out, rx) = nativeui::channel::<Outgoing>();
-    let pid = id.clone();
-    rx.attach(move |m| {
-        let _ = tx.send((pid.clone(), m));
-    });
-    let meta = json!({
-        "id": id, "name": p.pkg.manifest.name, "version": p.pkg.manifest.version,
-        "permissions": p.pkg.manifest.permissions,
-    });
-    let js = js::start(meta, code, p.pkg.manifest.main().to_string(), out);
     with(|h| {
         h.errors.remove(&id);
-        h.running.insert(id, js);
+        h.running.insert(id.clone(), plan.clone());
     });
+    for page in &plan.pages {
+        let need = if page.slot.is_some() { "ui.panels" } else { "ui.pages" };
+        if !allowed(p, need) {
+            note(&id, &tr1("Permission non déclarée : {0}", need));
+            continue;
+        }
+        let title = say(&plan, &page.title);
+        match &page.slot {
+            Some(slot) => {
+                let def = PanelDef { plugin: id.clone(), id: page.id.clone(), title, slot: slot.clone() };
+                with(|h| h.panels.push(def));
+            }
+            None => {
+                let route = route_of(&id, &page.id, &title);
+                let def = PageDef { plugin: id.clone(), id: page.id.clone(), title, icon: page.icon.clone(), route };
+                with(|h| h.pages.push(def));
+            }
+        }
+    }
+    app().update_navigation();
+}
+
+/// Un texte du plugin dans la langue de l'application.
+fn say(plan: &Plan, text: &str) -> String {
+    plan.strings.get(language()).and_then(|m| m.get(text)).cloned().unwrap_or_else(|| text.to_string())
+}
+
+fn language() -> &'static str {
+    if crate::i18n::english() {
+        "en"
+    } else {
+        "fr"
+    }
 }
 
 fn stop(id: &str) {
@@ -370,61 +393,12 @@ fn stop(id: &str) {
     app().update_navigation();
 }
 
-fn fail(id: &str, why: &str) {
-    stop(id);
+/// Une erreur montrée dans la page Plugins.
+fn note(id: &str, why: &str) {
     with(|h| {
         h.errors
             .insert(id.to_string(), why.chars().take(500).collect())
     });
-    app().toast(&tr1("Plugin arrêté : {0}", why), Tone::Error);
-    changed();
-}
-
-fn send(id: &str, v: Value) {
-    with(|h| {
-        if let Some(js) = h.running.get(id) {
-            js.send(v.to_string());
-        }
-    });
-}
-
-fn reply(id: &str, call: u64, r: Result<Value, String>) {
-    send(
-        id,
-        match r {
-            Ok(v) => json!({ "t": "reply", "id": call, "ok": true, "value": v }),
-            Err(e) => json!({ "t": "reply", "id": call, "ok": false, "error": e }),
-        },
-    );
-}
-
-fn event(id: &str, name: &str, data: Value) {
-    send(id, json!({ "t": "event", "name": name, "data": data }));
-}
-
-fn receive(id: &str, m: Outgoing) {
-    match m {
-        Outgoing::Crashed(why) => fail(id, &why),
-        Outgoing::Message(json) => {
-            let Ok(v) = serde_json::from_str::<Value>(&json) else {
-                return;
-            };
-            match v["t"].as_str() {
-                Some("log") => {
-                    if std::env::var("TB_DEBUG").is_ok() || v["level"] == "error" {
-                        eprintln!("[plugin {id}] {}", v["text"].as_str().unwrap_or_default());
-                    }
-                }
-                Some("call") => {
-                    let call = v["id"].as_u64().unwrap_or(0);
-                    let method = v["method"].as_str().unwrap_or_default().to_string();
-                    let args = v["args"].as_array().cloned().unwrap_or_default();
-                    handle(id, call, &method, args);
-                }
-                _ => {}
-            }
-        }
-    }
 }
 
 fn plugin(id: &str) -> Option<Installed> {
@@ -440,219 +414,80 @@ fn allowed(p: &Installed, perm: &str) -> bool {
     p.pkg.manifest.permissions.iter().any(|x| x == perm)
 }
 
-fn arg_str(a: &[Value], i: usize) -> String {
-    match a.get(i) {
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Null) | None => String::new(),
-        Some(v) => v.to_string(),
+/// L'adresse d'une requête, si le plugin y a droit. La même règle que le
+/// client Angular.
+fn address(p: &Installed, r: &Request) -> Result<String, String> {
+    let s = &r.path;
+    let ok = s.starts_with('/') && !s.starts_with("//") && !s.contains("..") && s.len() < 300 && s.bytes().all(|c| c.is_ascii_alphanumeric() || b"/_.:%~-".contains(&c));
+    if !ok {
+        return Err(format!("invalid path {s}"));
     }
+    if r.from == From::Plugin {
+        return Ok(format!("/plugin-api/{}{s}", p.pkg.manifest.id));
+    }
+    let need = if r.method == "GET" { "server.read" } else { "server.write" };
+    if !allowed(p, need) {
+        return Err(tr1("Permission non déclarée : {0}", need));
+    }
+    // Ni la session, ni les plugins ; « %2F » n'y mène pas non plus
+    let plain = s.to_lowercase().replace("%2f", "/");
+    let first = plain.trim_start_matches('/').split('/').next().unwrap_or_default();
+    if ["auth", "server-plugins", "plugin-api"].contains(&first) || first.contains('%') {
+        return Err(format!("path not allowed {s}"));
+    }
+    Ok(s.clone())
 }
 
-/// Un chemin d'API tel que le client Angular l'accepte (`/rooms/12`).
-fn api_path(p: &str) -> Result<String, String> {
-    let ok = p.starts_with('/')
-        && !p.starts_with("//")
-        && !p.contains("..")
-        && p.len() < 300
-        && p.bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"/_.:%-".contains(&c));
-    if ok {
-        Ok(p.to_string())
+fn ask(a: &crate::api::Api, path: &str, r: &Request) -> crate::api::ApiResult<Value> {
+    let q: Vec<(&str, String)> = r.query.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+    if r.method == "GET" {
+        a.get::<Value>(path, &q)
     } else {
-        Err("invalid path".into())
+        a.send_q::<Value, Value>(r.method, path, &q, Some(&r.body).filter(|b| !b.is_null()))
     }
 }
 
-fn query_of(v: &Value) -> Vec<(String, String)> {
-    v.as_object()
-        .map(|o| {
-            o.iter()
-                .filter(|(_, x)| !x.is_null())
-                .map(|(k, x)| {
-                    (
-                        k.clone(),
-                        x.as_str()
-                            .map(str::to_string)
-                            .unwrap_or_else(|| x.to_string()),
-                    )
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// Une requête au serveur avec les droits du compte, réponse au plugin.
-fn server_call(
-    id: &str,
-    call: u64,
-    method: String,
-    path: String,
-    body: Value,
-    query: Vec<(String, String)>,
-) {
-    let pid = id.to_string();
-    request(
-        move |a| {
-            let q: Vec<(&str, String)> =
-                query.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
-            if method == "GET" {
-                a.get::<Value>(&path, &q)
-            } else {
-                a.send_q::<Value, Value>(
-                    &method,
-                    &path,
-                    &q,
-                    if body.is_null() { None } else { Some(&body) },
-                )
-            }
-        },
-        move |r| reply(&pid, call, r.map_err(|e| e.message)),
-    );
-}
-
-fn handle(id: &str, call: u64, method: &str, a: Vec<Value>) {
-    let Some(p) = plugin(id) else { return };
-    let need = |perm: &str| -> Result<(), String> {
-        if allowed(&p, perm) {
-            Ok(())
-        } else {
-            Err(format!("permission \"{perm}\" not granted"))
-        }
-    };
-    let r: Result<Value, String> = (|| {
-        match method {
-        "server.request" => {
-            let m = arg_str(&a, 0).to_uppercase();
-            if !["GET", "POST", "PUT", "PATCH", "DELETE"].contains(&m.as_str()) {
-                return Err("method not allowed".into());
-            }
-            need(if m == "GET" { "server.read" } else { "server.write" })?;
-            let path = api_path(&arg_str(&a, 1))?;
-            if path.starts_with("/auth") || path.starts_with("/server-plugins") || path.starts_with("/plugin-api") {
-                return Err("path not allowed".into());
-            }
-            server_call(id, call, m, path, a.get(2).cloned().unwrap_or(Value::Null), query_of(a.get(3).unwrap_or(&Value::Null)));
-            Err(String::new())
-        }
-        "api.request" => {
-            let m = arg_str(&a, 0).to_uppercase();
-            if !["GET", "POST", "PUT", "DELETE"].contains(&m.as_str()) {
-                return Err("method not allowed".into());
-            }
-            let path = api_path(&arg_str(&a, 1))?;
-            server_call(id, call, m, format!("/plugin-api/{id}{path}"), a.get(2).cloned().unwrap_or(Value::Null), query_of(a.get(3).unwrap_or(&Value::Null)));
-            Err(String::new())
-        }
-        "ui.page" => {
-            need("ui.pages")?;
-            let d = a.first().cloned().unwrap_or(Value::Null);
-            let vid = d["id"].as_str().unwrap_or_default().to_string();
-            if vid.is_empty() || vid.len() > 40 || !vid.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-') {
-                return Err("ui.page: id of lowercase letters, digits and -".into());
-            }
-            let title: String = d["title"].as_str().unwrap_or(&p.pkg.manifest.name).chars().take(40).collect();
-            let icon = d["icon"].as_str().unwrap_or("box").to_string();
-            let route = route_of(id, &vid, &title);
-            with(|h| {
-                h.pages.retain(|x| !(x.plugin == id && x.id == vid));
-                if h.pages.iter().filter(|x| x.plugin == id).count() >= 5 {
-                    return Err("5 pages at most".to_string());
-                }
-                h.pages.push(PageDef { plugin: id.to_string(), id: vid, title, icon, route });
-                Ok(())
-            })?;
-            app().update_navigation();
-            Ok(Value::Null)
-        }
-        "ui.panel" => {
-            need("ui.panels")?;
-            let d = a.first().cloned().unwrap_or(Value::Null);
-            let vid = d["id"].as_str().unwrap_or_default().to_string();
-            let slot = d["slot"].as_str().unwrap_or("dashboard").to_string();
-            if !["dashboard", "room"].contains(&slot.as_str()) {
-                return Err("ui.panel: slot dashboard or room".into());
-            }
-            let title: String = d["title"].as_str().unwrap_or(&p.pkg.manifest.name).chars().take(60).collect();
-            with(|h| {
-                h.panels.retain(|x| !(x.plugin == id && x.id == vid));
-                h.panels.push(PanelDef { plugin: id.to_string(), id: vid, title, slot });
-            });
-            app().refresh_page();
-            Ok(Value::Null)
-        }
-        "ui.show" => {
-            let instance = arg_str(&a, 0);
-            let tree = components::check(a.get(1).unwrap_or(&Value::Null))?;
-            show_tree(id, &instance, tree)?;
-            Ok(Value::Null)
-        }
-        "ui.render" => Err(tr("view.render (HTML) n'existe que dans le client Angular : utilisez view.show (composants)")),
-        "ui.closeView" => Ok(Value::Null),
-        "ui.toast" => {
-            let tone = match arg_str(&a, 1).as_str() {
-                "error" => Tone::Error,
-                "success" => Tone::Success,
-                "warning" => Tone::Warning,
-                _ => Tone::Neutral,
-            };
-            let text: String = arg_str(&a, 0).chars().take(200).collect();
-            app().toast(&format!("{} · {text}", p.pkg.manifest.name), tone);
-            Ok(Value::Null)
-        }
-        "ui.navigate" => {
-            navigate(&arg_str(&a, 0));
-            Ok(Value::Null)
-        }
-        "ui.context" => Ok(json!({ "client": "native", "theme": if crate::theme::dark() { "dark" } else { "light" }, "language": if crate::i18n::english() { "en" } else { "fr" } })),
-        "storage.get" => {
-            let all = read_storage(id);
-            Ok(all.get(&arg_str(&a, 0)).cloned().unwrap_or(Value::Null))
-        }
-        "storage.set" => {
-            let mut all = read_storage(id);
-            let k = arg_str(&a, 0);
-            match a.get(1) {
-                None | Some(Value::Null) => {
-                    all.remove(&k);
-                }
-                Some(v) => {
-                    all.insert(k, v.clone());
-                }
-            }
-            let b = serde_json::to_vec(&all).unwrap_or_default();
-            if b.len() > 1024 * 1024 {
-                return Err("storage: 1 MB at most".into());
-            }
-            write_atomic(&storage_path(id), &b).map_err(|e| e.to_string())?;
-            Ok(Value::Null)
-        }
-        "account.get" => {
-            need("account")?;
-            let s = app().session().ok_or("not connected")?;
-            Ok(json!({ "username": s.user.username, "role": format!("{:?}", s.role()).to_uppercase(), "server": s.api.base }))
-        }
-        "notify" => {
-            need("notifications")?;
-            let a2 = app();
-            a2.app.notify(&arg_str(&a, 0).chars().take(100).collect::<String>(), &arg_str(&a, 1).chars().take(300).collect::<String>()).ok();
-            Ok(Value::Null)
-        }
-        m if m.starts_with("ui.mode") || m.starts_with("ui.tabs") || m == "ui.css" => Err(format!("{m}: Angular client only")),
-        _ => Err(format!("unknown call {method}")),
-    }
-    })();
-    // Err("") : la réponse viendra plus tard (requête en cours)
-    match r {
-        Err(e) if e.is_empty() => {}
-        r => reply(id, call, r),
-    }
-}
-
+/// Ce que l'appareil garde pour ce plugin.
 fn read_storage(id: &str) -> Map<String, Value> {
     std::fs::read(storage_path(id))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()
+}
+
+/// Langue, unité et heure de l'appareil, pour les expressions.
+struct Here;
+
+impl Local for Here {
+    fn number(&self, f: f64) -> String {
+        let s = format::num(f, 2);
+        if f.fract() == 0.0 {
+            format::num(f, 0)
+        } else {
+            s.trim_end_matches('0').trim_end_matches([',', '.']).to_string()
+        }
+    }
+    fn fixed(&self, f: f64, digits: usize) -> String {
+        format::num(f, digits)
+    }
+    fn temp(&self, celsius: f64) -> String {
+        format::with_symbol(Some(celsius))
+    }
+    fn date(&self, iso: &str) -> Option<String> {
+        format::parse_str(iso).map(format::ddmm)
+    }
+    fn time(&self, iso: &str) -> Option<String> {
+        format::parse_str(iso).map(format::hhmm)
+    }
+    fn millis(&self, iso: Option<&str>) -> Option<i64> {
+        match iso {
+            Some(s) => format::parse_str(s).map(|d| d.timestamp_millis()),
+            None => Some(chrono::Utc::now().timestamp_millis()),
+        }
+    }
+    fn iso(&self, millis: i64) -> String {
+        chrono::DateTime::from_timestamp_millis(millis).map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)).unwrap_or_default()
+    }
 }
 
 /// Les pages de l'app des deux clients (`/app/room/12`…).
@@ -682,78 +517,327 @@ pub fn navigate(to: &str) {
 
 // ── Vues ────────────────────────────────────────────────────────────────
 
+/// La page d'un plugin et son plan.
+fn page_of(plugin: &str, view: &str) -> Option<(Rc<Plan>, engine::Page)> {
+    let plan = with(|h| h.running.get(plugin).cloned())?;
+    let page = plan.pages.iter().find(|p| p.id == view)?.clone();
+    Some((plan, page))
+}
+
+/// Ce que voient les expressions d'une vue ouverte.
+fn vars(instance: &str) -> Option<Map<String, Value>> {
+    let (owner, mut m) = with(|h| {
+        let v = h.views.get(instance)?;
+        let mut m = Map::new();
+        m.insert("data".into(), Value::Object(v.data.clone()));
+        m.insert("error".into(), Value::Object(v.errors.clone()));
+        m.insert("state".into(), Value::Object(v.state.clone()));
+        m.insert("values".into(), Value::Object(v.values.borrow().clone()));
+        m.insert("context".into(), v.context.clone());
+        m.insert("lang".into(), json!(language()));
+        Some((v.plugin.clone(), m))
+    })?;
+    if plugin(&owner).is_some_and(|p| allowed(&p, "account")) {
+        if let Some(s) = app().session() {
+            m.insert("account".into(), json!({ "username": s.user.username, "role": format!("{:?}", s.role()).to_uppercase() }));
+        }
+    }
+    Some(m)
+}
+
+fn scope(plan: &Plan, vars: Map<String, Value>, display: bool) -> Scope<'_> {
+    Scope { vars, local: &Here, display, strings: plan.strings.get(language()) }
+}
+
+/// Demande ce qui manque ou a changé, puis montre la vue quand tout est là.
+/// `force` : tout relire.
+fn update(instance: &str, force: bool) {
+    let Some((owner, view)) = with(|h| {
+        let v = h.views.get_mut(instance)?;
+        if force {
+            v.asked.clear();
+        }
+        Some((v.plugin.clone(), v.view.clone()))
+    }) else {
+        return;
+    };
+    let (Some((plan, page)), Some(p), Some(vars)) = (page_of(&owner, &view), plugin(&owner), vars(instance)) else { return };
+    let mut s = scope(&plan, vars, false);
+    for second in [false, true] {
+        for source in page.sources.iter().filter(|x| x.second == second) {
+            let wanted = source.wanted(&mut s);
+            let known = with(|h| h.views.get(instance).and_then(|v| v.asked.get(&source.name).cloned()));
+            if known.is_some() && known == wanted.clone().ok() {
+                continue;
+            }
+            fetch(instance, &p, &source.name, wanted);
+        }
+        // Les sources qui se servent des autres les attendent
+        if with(|h| h.views.get(instance).is_none_or(|v| v.waiting > 0)) {
+            return;
+        }
+        if !second {
+            let Some(vars) = self::vars(instance) else { return };
+            s.vars = vars;
+        }
+    }
+    draw(instance, &plan, &page);
+}
+
+/// Une source lue ; sa réponse rappelle `update`.
+fn fetch(instance: &str, p: &Installed, name: &str, wanted: Result<Wanted, String>) {
+    let settle = |instance: &str, name: &str, ticket: u64, r: Result<Value, String>| {
+        with(|h| {
+            let Some(v) = h.views.get_mut(instance) else { return false };
+            if v.tickets.get(name) != Some(&ticket) {
+                return false; // une demande plus récente est partie
+            }
+            match r {
+                Ok(x) => {
+                    v.errors.remove(name);
+                    v.data.insert(name.into(), x);
+                }
+                Err(e) => {
+                    v.data.remove(name);
+                    v.errors.insert(name.into(), json!(e));
+                }
+            }
+            true
+        })
+    };
+    let ticket = with(|h| {
+        h.seq += 1;
+        let t = h.seq;
+        if let Some(v) = h.views.get_mut(instance) {
+            v.tickets.insert(name.into(), t);
+            if let Ok(w) = &wanted {
+                v.asked.insert(name.into(), w.clone());
+            }
+        }
+        t
+    });
+    let (list, one) = match wanted {
+        Err(e) => return drop(settle(instance, name, ticket, Err(e))),
+        Ok(Wanted::Nothing) => return drop(settle(instance, name, ticket, Ok(Value::Null))),
+        Ok(Wanted::One(r)) => (vec![r], true),
+        Ok(Wanted::Each(l)) => (l, false),
+    };
+    let ready: Result<Vec<(String, Request)>, String> = list.into_iter().map(|r| Ok((address(p, &r)?, r))).collect();
+    let ready = match ready {
+        Ok(l) => l,
+        Err(e) => {
+            note(&p.pkg.manifest.id, &e);
+            return drop(settle(instance, name, ticket, Err(e)));
+        }
+    };
+    with(|h| {
+        if let Some(v) = h.views.get_mut(instance) {
+            v.waiting += 1;
+        }
+    });
+    let (instance, name) = (instance.to_string(), name.to_string());
+    request(
+        move |a| ready.iter().map(|(path, r)| ask(a, path, r)).collect::<Result<Vec<Value>, _>>(),
+        move |r| {
+            settle(&instance, &name, ticket, r.map_err(|e| e.message).map(|mut l| if one { l.pop().unwrap_or(Value::Null) } else { Value::Array(l) }));
+            with(|h| {
+                if let Some(v) = h.views.get_mut(&instance) {
+                    v.waiting = v.waiting.saturating_sub(1);
+                }
+            });
+            update(&instance, false);
+        },
+    );
+}
+
+fn draw(instance: &str, plan: &Plan, page: &engine::Page) {
+    let Some(vars) = vars(instance) else { return };
+    let Some((owner, body, values, errors)) = with(|h| h.views.get(instance).map(|v| (v.plugin.clone(), v.body.clone(), v.values.clone(), v.errors.clone()))) else { return };
+    let failed = page.sources.iter().filter(|s| !s.optional).find_map(|s| errors.get(&s.name).and_then(Value::as_str));
+    let shown = match failed {
+        Some(e) => Err(e.to_string()),
+        None => page.show(&mut scope(plan, vars, true)).and_then(|t| components::check(&t)).inspect_err(|e| note(&owner, &format!("{} : {e}", page.id))),
+    };
+    body.clear();
+    match shown {
+        Ok(tree) => components::render(&tree, &body, &ctx_for(&owner, instance, values)),
+        Err(e) => {
+            body.add_widget(&ui::message(&tr("Indisponible"), &e, Tone::Warning));
+            let again = ui::button(StandardIcon::Refresh, &tr("Réessayer"), ButtonStyle::Flat);
+            again.set_halign(Align::Start);
+            let i = instance.to_string();
+            again.clicked().connect(move |_| update(&i, true));
+            body.add_widget(&again);
+        }
+    }
+}
+
 fn ctx_for(owner: &str, instance: &str, values: Rc<RefCell<Map<String, Value>>>) -> Ctx {
-    let (p1, i1, v1) = (owner.to_string(), instance.to_string(), values.clone());
-    let p2 = owner.to_string();
+    let (i, p) = (instance.to_string(), owner.to_string());
     Ctx {
         values,
         action: Rc::new(move |action: &str, data: Map<String, Value>| {
-            let view = with(|h| h.views.get(&i1).map(|v| v.view.clone()));
-            let Some(view) = view else { return };
-            let values = Value::Object(v1.borrow().clone());
-            event(
-                &p1,
-                "view:action",
-                json!({ "view": view, "instance": i1, "action": action, "values": values, "data": data }),
-            );
+            // Après le clic : la vue peut être refaite, son bouton avec elle
+            let (i, action) = (i.clone(), action.to_string());
+            Timer::single_shot(0, move || act(&i, &action, 0, Rc::new(Value::Object(data.clone()))));
         }),
-        image: Rc::new(move |path: &str| plugin(&p2).and_then(|p| p.pkg.files.get(path).cloned())),
+        image: Rc::new(move |path: &str| plugin(&p).and_then(|p| p.pkg.files.get(path).cloned())),
         navigate: Rc::new(|to: &str| navigate(to)),
     }
 }
 
-fn show_tree(plugin: &str, instance: &str, tree: Vec<Value>) -> Result<(), String> {
-    let v = with(|h| {
-        h.views
-            .get(instance)
-            .map(|v| (v.plugin.clone(), v.body.clone(), v.values.clone()))
-    });
-    let Some((owner, body, values)) = v else {
-        return Err("unknown view instance".into());
-    };
-    if owner != plugin {
-        return Err("unknown view instance".into());
+/// Les étapes de `action`, à partir de `from` ; une requête ou une question
+/// reprend ici quand elle a sa réponse.
+fn act(instance: &str, action: &str, from: usize, event: Rc<Value>) {
+    let Some((owner, view)) = with(|h| h.views.get(instance).map(|v| (v.plugin.clone(), v.view.clone()))) else { return };
+    let (Some((plan, page)), Some(p)) = (page_of(&owner, &view), plugin(&owner)) else { return };
+    let name = p.pkg.manifest.name.clone();
+    let mut force = false;
+    for (i, (_, step)) in page.steps(action).into_iter().enumerate().skip(from) {
+        let Some(mut vars) = vars(instance) else { return };
+        vars.insert("event".into(), (*event).clone());
+        let mut s = scope(&plan, vars, true);
+        if !page.happens(action, i, &s) {
+            continue;
+        }
+        let words = |s: &mut Scope, t: &engine::Template, max: usize| -> String {
+            match t.fill(s) {
+                Ok(Value::String(x)) => x.chars().take(max).collect(),
+                Ok(Value::Null) | Err(_) => String::new(),
+                Ok(x) => x.to_string().chars().take(max).collect(),
+            }
+        };
+        match step {
+            Step::Set(t) => {
+                s.display = false;
+                if let Ok(Value::Object(new)) = t.fill(&mut s) {
+                    let kept = with(|h| {
+                        let v = h.views.get_mut(instance)?;
+                        v.state.extend(new);
+                        let kept: Map<String, Value> = page.remember.iter().filter_map(|k| Some((k.clone(), v.state.get(k)?.clone()))).collect();
+                        Some(kept).filter(|k| !k.is_empty())
+                    });
+                    if let Some(kept) = kept {
+                        let mut all = read_storage(&owner);
+                        all.insert(page.id.clone(), Value::Object(kept));
+                        let b = serde_json::to_vec(&all).unwrap_or_default();
+                        if b.len() <= 1024 * 1024 {
+                            let _ = write_atomic(&storage_path(&owner), &b);
+                        }
+                    }
+                }
+            }
+            Step::Send(x) => {
+                s.display = false;
+                let ready = x.request(&mut s).and_then(|r| Ok((address(&p, &r)?, r)));
+                let (path, r) = match ready {
+                    Ok(x) => x,
+                    Err(e) => {
+                        note(&owner, &e);
+                        return app().toast(&format!("{name} · {e}"), Tone::Error);
+                    }
+                };
+                let (instance, action) = (instance.to_string(), action.to_string());
+                request(
+                    move |a| ask(a, &path, &r),
+                    move |r| match r {
+                        Ok(v) => {
+                            if let Some(k) = x.into {
+                                with(|h| h.views.get_mut(&instance).map(|w| w.state.insert(k, v)));
+                            }
+                            act(&instance, &action, i + 1, event);
+                        }
+                        Err(e) => {
+                            app().toast(&format!("{name} · {}", e.message), Tone::Error);
+                            update(&instance, false);
+                        }
+                    },
+                );
+                return;
+            }
+            Step::Confirm(t) => {
+                let (instance, action, event) = (instance.to_string(), action.to_string(), event.clone());
+                let text = words(&mut s, &t, 500);
+                return ui::confirm(&name, &text, &tr("Continuer"), false, move || act(&instance, &action, i + 1, event.clone()));
+            }
+            Step::Toast { text, tone } => {
+                let tone = match tone.as_str() {
+                    "bad" => Tone::Error,
+                    "good" => Tone::Success,
+                    "warn" => Tone::Warning,
+                    _ => Tone::Neutral,
+                };
+                app().toast(&format!("{name} · {}", words(&mut s, &text, 200)), tone);
+            }
+            Step::Notify { title, text } => {
+                if allowed(&p, "notifications") {
+                    let _ = app().app.notify(&format!("{name} · {}", words(&mut s, &title, 100)), &words(&mut s, &text, 300));
+                } else {
+                    note(&owner, &tr1("Permission non déclarée : {0}", "notifications"));
+                }
+            }
+            Step::Navigate(t) => {
+                s.display = false;
+                let to = words(&mut s, &t, 300);
+                return navigate(&to);
+            }
+            Step::Reload => force = true,
+            Step::Clear => with(|h| {
+                if let Some(v) = h.views.get(instance) {
+                    v.values.borrow_mut().clear();
+                }
+            }),
+        }
     }
-    body.clear();
-    let ctx = ctx_for(plugin, instance, values);
-    components::render(&tree, &body, &ctx);
-    Ok(())
+    update(instance, force);
 }
 
 /// Ouvre la vue `view` du plugin dans `body` ; son instance (pour la fermer).
 fn open_view(plugin: &str, view: &str, context: Value, body: &VBoxLayout) -> String {
+    let page = page_of(plugin, view).map(|(_, p)| p);
+    let mut state = page.as_ref().map(|p| p.state.clone()).unwrap_or_default();
+    if let Some(Value::Object(kept)) = read_storage(plugin).remove(view) {
+        state.extend(kept);
+    }
     let instance = with(|h| {
         h.seq += 1;
-        let i = format!("v{}", h.seq);
+        format!("v{}", h.seq)
+    });
+    // Relue tant qu'elle est ouverte : le minuteur part avec elle
+    let refresh = page.and_then(|p| p.refresh).map(|secs| {
+        let t = Timer::with_interval(secs * 1000);
+        let i = instance.clone();
+        t.timeout().connect(move |_| update(&i, true));
+        t.start();
+        t
+    });
+    with(|h| {
         h.views.insert(
-            i.clone(),
+            instance.clone(),
             OpenView {
                 plugin: plugin.to_string(),
                 view: view.to_string(),
-                context: context.clone(),
+                context,
                 body: body.clone(),
-                values: Rc::new(RefCell::new(Map::new())),
+                values: Rc::default(),
+                state,
+                data: Map::new(),
+                errors: Map::new(),
+                asked: HashMap::new(),
+                tickets: HashMap::new(),
+                waiting: 0,
+                _refresh: refresh,
             },
-        );
-        i
+        )
     });
     body.add_widget(&loading());
-    event(
-        plugin,
-        "view:open",
-        json!({ "view": view, "instance": instance, "context": context }),
-    );
+    update(&instance, false);
     instance
 }
 
 fn close_view(instance: &str) {
-    if let Some(v) = with(|h| h.views.remove(instance)) {
-        event(
-            &v.plugin,
-            "view:close",
-            json!({ "view": v.view, "instance": instance, "context": v.context }),
-        );
-    }
+    let v = with(|h| h.views.remove(instance));
+    drop(v);
 }
 
 fn loading() -> HBoxLayout {

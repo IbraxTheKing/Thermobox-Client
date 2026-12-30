@@ -407,8 +407,14 @@ impl App {
         // La connexion ne fait pas partie de l'historique.
         self.forget_history();
         self.goto_raw("overview", None);
+        self.reload_tree();
+        self.poll.start();
+        crate::plugins::start_all();
         // `thermobox --open room/12` : ouvre directement une page.
         if let Some(r) = std::env::args().skip_while(|a| a != "--open").nth(1) {
+            if r.starts_with("plugin/") {
+                crate::plugins::navigate(&format!("/app/{r}"));
+            }
             let mut it = r.splitn(2, '/');
             let page = it.next().unwrap_or("overview").to_string();
             let arg = it.next().and_then(|x| x.parse().ok());
@@ -416,9 +422,6 @@ impl App {
                 self.goto(&page, arg);
             }
         }
-        self.reload_tree();
-        self.poll.start();
-        crate::plugins::start_all();
         crate::notify::start();
         crate::guide::maybe_start();
         let me = self.clone();
