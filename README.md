@@ -78,7 +78,7 @@ Même logique que le client Angular et le serveur : une *rolling release*
 | `desktop.yml`      | appelé par les trois précédents, ou une release publiée à la main | les applications et `latest.json` |
 
 Fichiers de chaque version : `-windows-x64-setup.exe` (Inno Setup, pour
-l'utilisateur courant, avec le Windows App Runtime), `-macos-universal.dmg` et
+l'utilisateur courant, avec sa partie de WinUI 3 : rien d'autre à installer), `-macos-universal.dmg` et
 `.app.zip` (Apple silicon et Intel), `-linux-x86_64.tar.gz` et `-linux-amd64.deb`
 (GTK 4 / libadwaita), et `latest.json` (fichier, taille, SHA-256 et signature de
 chaque système).
