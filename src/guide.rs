@@ -87,7 +87,7 @@ fn steps() -> Vec<Step> {
         v.push(Step {
             icon: StandardIcon::Users,
             title: tr("Les comptes"),
-            text: tr("Dans Gérer › Utilisateurs et groupes : crée des comptes un par un, ou importe-les d'un fichier Excel ou CSV (chacun reçoit un mot de passe provisoire à changer). Donne-leur des accès par bâtiment, étage ou salle, ou par groupes."),
+            text: tr("Dans Gérer › Utilisateurs : crée des comptes un par un, ou importe-les d'un fichier Excel ou CSV (chacun reçoit un mot de passe provisoire à changer). Donne-leur des accès par bâtiment, étage ou salle, ou par groupes."),
             target: Some("management"),
         });
         v.push(Step {

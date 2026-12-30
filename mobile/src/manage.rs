@@ -1,6 +1,8 @@
-//! Gérer (administrateurs et gestionnaires) : salles, boîtiers, comptes et
-//! groupes. Un appui long sélectionne plusieurs lignes ; une barre flottante
-//! propose alors ce qu'on peut en faire.
+//! Gérer (administrateurs et gestionnaires), un niveau par écran : l'accueil
+//! mène aux boîtiers, aux comptes, aux groupes et à chaque bâtiment ; on
+//! entre ensuite dans un étage, puis une salle, et le retour remonte. Toutes
+//! les lignes ont la même forme. Un appui long en sélectionne plusieurs ; une
+//! barre flottante propose alors ce qu'on peut en faire.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -18,21 +20,31 @@ use crate::model::Index;
 use crate::people;
 use crate::{format, theme, ui};
 
+/// Résultats montrés pendant une recherche.
+const FOUND: usize = 30;
+
 pub fn tab() -> Navigator {
     let nav = Navigator::new();
     let n = nav.clone();
     nav.register("manage", move |_| {
-        let m = Manage::build(&n);
-        let m2 = m.clone();
-        // De retour d'une fiche : à jour, et la même ligne se touche à nouveau
-        Screen::new(tr("Gérer"), &m.root).on_appear(move || m2.refresh()).on_back({
-            let m = m.clone();
-            move || m.unselect()
-        })
+        let (root, h) = Home::build(&n);
+        Screen::new(tr("Gérer"), &root).on_appear(move || h.refresh())
     });
+    for (route, view) in [("level", View::Rooms), ("devices", View::Devices), ("users", View::Users), ("groups", View::Groups)] {
+        let n = nav.clone();
+        nav.register(route, move |id| {
+            let m = Manage::build(&n, view, id.parse().ok());
+            let (m2, m3) = (m.clone(), m.clone());
+            // De retour d'une fiche : à jour, et la même ligne se touche à nouveau
+            Screen::new(m.title(), &m.root).on_appear(move || m2.refresh()).on_back(move || m3.unselect())
+        });
+    }
     crate::room::register(&nav);
     people::register(&nav);
     let _ = nav.push("manage");
+    if let Some(r) = std::env::args().skip_while(|a| a != "--manage").nth(1) {
+        let _ = nav.push(&r);
+    }
     nav
 }
 
@@ -47,8 +59,135 @@ pub fn register_forms(nav: &Navigator) {
     nav.register("new", move |parent| Screen::new(tr("Ajouter"), &element(&n, None, parent.parse().ok())));
 }
 
+// ── Accueil ─────────────────────────────────────────────────────────────
+
+struct Home {
+    nav: Navigator,
+    rows: VBoxLayout,
+    search: RefCell<String>,
+    people: people::People,
+}
+
+impl Home {
+    fn build(nav: &Navigator) -> (ScrollArea, Rc<Self>) {
+        let (root, body) = page(&tr("Gérer"), "");
+        let search = LineEdit::search();
+        search.set_placeholder_text(&tr("Rechercher une salle, un boîtier…"));
+        search.set_accessible_name(&tr("Rechercher"));
+        search.set_keyboard(KeyboardInput::Text, ReturnKey::Search);
+        body.add_widget(&search);
+        let rows = VBoxLayout::with_spacing(12);
+        body.add_widget(&rows);
+        let me = Rc::new(Home { nav: nav.clone(), rows, search: RefCell::default(), people: people::People::default() });
+        let m = me.clone();
+        search.text_changed().connect(move |t| {
+            *m.search.borrow_mut() = t.trim().to_lowercase();
+            m.fill();
+        });
+        let m = me.clone();
+        own(&root, app().tree_changed.connect(move |_| m.fill()));
+        app().set_actions("manage", vec![act(StandardIcon::Add, &tr("Ajouter"), {
+            let n = nav.clone();
+            move || {
+                let _ = n.push("new");
+            }
+        })]);
+        me.fill();
+        (root, me)
+    }
+
+    fn refresh(self: &Rc<Self>) {
+        let m = self.clone();
+        self.people.load(move || m.fill());
+    }
+
+    fn go(&self, g: &mut kit::Group, icon: StandardIcon, title: &str, detail: &str, route: String) {
+        let n = self.nav.clone();
+        g.go(icon, title, detail, move || {
+            let _ = n.push(&route);
+        });
+    }
+
+    fn fill(self: &Rc<Self>) {
+        self.rows.clear();
+        let tree = app().tree().unwrap_or_default();
+        let ix = Index::new(&tree);
+        let q = self.search.borrow().clone();
+        let mut g = kit::Group::new();
+        if !q.is_empty() {
+            let mut l: Vec<&Node> = tree.nodes.iter().filter(|n| n.name().to_lowercase().contains(&q)).collect();
+            l.sort_by(|a, b| crate::model::kind_rank(a.kind).cmp(&crate::model::kind_rank(b.kind)).then_with(|| format::cmp_names(&a.name(), &b.name())));
+            for n in l.iter().take(FOUND) {
+                let place = ix.path_text(n.id);
+                let detail = if place.is_empty() { n.kind.label() } else { format!("{}, {place}", n.kind.label()) };
+                self.go(&mut g, n.kind.icon(), &n.name(), &detail, route_of(n));
+            }
+            if l.is_empty() {
+                g.info(StandardIcon::Search, &tr("Aucun élément ne correspond"), "");
+            }
+            self.rows.add_widget(&g.build());
+            if l.len() > FOUND {
+                self.rows.add_widget(&ui::dim(&tr1("Encore {0} : précise la recherche.", l.len() - FOUND)));
+            }
+            return;
+        }
+        let count = tree.nodes.iter().filter(|n| n.kind == RoomKind::Device).count();
+        let mut detail = tr1("{0} boîtier(s)", count);
+        if ix.unattached_devices() > 0 {
+            detail = format!("{detail}, {}", tr1("{0} non rattaché(s)", ix.unattached_devices()));
+        }
+        self.go(&mut g, StandardIcon::Wifi, &tr("Boîtiers"), &detail, "devices".into());
+        // Avant la réponse du serveur : la même hauteur de ligne
+        let known = |n: Option<usize>, text: &str| n.map_or("…".into(), |n| tr1(text, n));
+        let (users, groups) = self.people.counts();
+        self.go(&mut g, StandardIcon::User, &tr("Comptes"), &known(users, "{0} compte(s)"), "users".into());
+        if app().session().is_some_and(|s| s.admin()) {
+            self.go(&mut g, StandardIcon::Users, &tr("Groupes"), &known(groups, "{0} groupe(s)"), "groups".into());
+        }
+        self.rows.add_widget(&g.build());
+
+        self.rows.add_widget(&kit::section(&tr("Bâtiments")));
+        let mut g = kit::Group::new();
+        for n in ix.children(None).into_iter().filter(|n| n.kind != RoomKind::Device) {
+            self.go(&mut g, n.kind.icon(), &n.name(), &about(&ix, n), route_of(n));
+        }
+        if g.is_empty() {
+            let n = self.nav.clone();
+            g.go(StandardIcon::Add, &tr("Ajouter un bâtiment"), &tr("Aucun bâtiment pour le moment."), move || {
+                let _ = n.push("new");
+            });
+        }
+        self.rows.add_widget(&g.build());
+    }
+}
+
+/// L'écran d'un élément : ce qu'il contient, ou la page d'un boîtier.
+fn route_of(n: &Node) -> String {
+    if n.kind == RoomKind::Device { format!("room/{}", n.id) } else { format!("level/{}", n.id) }
+}
+
+/// Ce qu'un élément contient, sa température et sa consigne.
+fn about(ix: &Index, n: &Node) -> String {
+    let mut l = Vec::new();
+    match n.kind {
+        RoomKind::Building | RoomKind::Floor => l.push(tr1("{0} salle(s)", ix.rooms_under(n.id).len())),
+        RoomKind::Room => l.push(tr1("{0} boîtier(s)", n.devices)),
+        RoomKind::Device => {}
+    }
+    if n.temperature.is_some() {
+        l.push(format::with_symbol(n.temperature));
+    }
+    if let Some(s) = n.setpoint_value() {
+        l.push(tr1("consigne {0}°", format::t(Some(s))));
+    }
+    l.join(", ")
+}
+
+// ── Une liste ───────────────────────────────────────────────────────────
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum View {
+    /// Ce que contient un bâtiment, un étage ou une salle.
     Rooms,
     Devices,
     Users,
@@ -60,53 +199,72 @@ pub struct Manage {
     pub nav: Navigator,
     head: Headline,
     list: ListWidget,
-    view: Cell<View>,
+    empty: Label,
+    view: View,
+    /// L'élément dont on voit le contenu.
+    inside: Option<i64>,
     /// Une ligne affichée : son identifiant et son contenu sans sélection.
     rows: RefCell<Vec<(i64, ListItem)>>,
     pub selected: RefCell<HashSet<i64>>,
-    bars: [(View, Card); 2],
+    bar: Option<Card>,
     add: PushButton,
     pub people: people::People,
 }
 
 impl Manage {
-    fn build(nav: &Navigator) -> Rc<Self> {
+    fn build(nav: &Navigator, view: View, inside: Option<i64>) -> Rc<Self> {
         let root = Overlay::new();
         let column = VBoxLayout::with_spacing(12);
         let top = VBoxLayout::with_spacing(8);
         kit::clear_of_bars(&top, Margins { left: 16, top: if crate::app::IOS { 8 } else { 0 }, right: 16, bottom: 0 }, true, false);
-        let head = Headline::new(&tr("Gérer"), "");
+        let head = Headline::new("", "");
         top.add_widget(&head.root);
+        let empty = ui::dim("");
+        empty.set_visible(false);
+        top.add_widget(&empty);
         column.add_widget(&top);
         let list = ListWidget::new();
-        list.set_accessible_name(&tr("Gérer"));
         list.set_vexpand(true);
         list.add_native_class("edge-to-edge");
         list.set_margins(Margins { left: 16, top: 0, right: 16, bottom: 0 });
         column.add_widget(&list);
         root.add_widget(&column);
 
-        let tool = |icon, text: &str, style| {
-            let b = ui::icon_button(icon, text);
-            b.set_style(style);
-            b
+        type Tool = (StandardIcon, String, fn(&Rc<Manage>));
+        let mut tools: Vec<Tool> = match view {
+            View::Rooms | View::Devices => {
+                let mut l: Vec<Tool> = vec![(StandardIcon::Move, tr("Déplacer"), bulk_move), (StandardIcon::Delete, tr("Supprimer"), bulk_delete)];
+                // Un boîtier suit sa salle
+                if view == View::Rooms {
+                    l.insert(0, (StandardIcon::Thermometer, tr("Changer la consigne"), |m| setpoint(m, m.selected.borrow().iter().copied().collect())));
+                }
+                l
+            }
+            View::Users => vec![
+                (StandardIcon::Shield, tr("Rôle"), people::bulk_role),
+                (StandardIcon::Users, tr("Groupes"), people::bulk_groups),
+                (StandardIcon::Eye, tr("Accès"), people::bulk_access),
+            ],
+            View::Groups => Vec::new(),
         };
-        let rooms = [
-            tool(StandardIcon::Thermometer, &tr("Changer la consigne"), ButtonStyle::Accent),
-            tool(StandardIcon::Move, &tr("Déplacer"), ButtonStyle::Flat),
-            tool(StandardIcon::Delete, &tr("Supprimer"), ButtonStyle::Flat),
-            tool(StandardIcon::Close, &tr("Annuler la sélection"), ButtonStyle::Flat),
-        ];
-        let users = [
-            tool(StandardIcon::Shield, &tr("Rôle"), ButtonStyle::Accent),
-            tool(StandardIcon::Users, &tr("Groupes"), ButtonStyle::Flat),
-            tool(StandardIcon::Eye, &tr("Accès"), ButtonStyle::Flat),
-            tool(StandardIcon::Close, &tr("Annuler la sélection"), ButtonStyle::Flat),
-        ];
-        let bars = [(View::Rooms, kit::floating(&rooms)), (View::Users, kit::floating(&users))];
-        bars.iter().for_each(|b| {
-            root.add_widget(&b.1);
-        });
+        if !tools.is_empty() {
+            tools.push((StandardIcon::Close, tr("Annuler la sélection"), |m| {
+                m.unselect();
+            }));
+        }
+        let buttons: Vec<PushButton> = tools
+            .iter()
+            .enumerate()
+            .map(|(i, (icon, text, _))| {
+                let b = ui::icon_button(*icon, text);
+                b.set_style(if i == 0 { ButtonStyle::Accent } else { ButtonStyle::Flat });
+                b
+            })
+            .collect();
+        let bar = (!buttons.is_empty()).then(|| kit::floating(&buttons));
+        if let Some(b) = &bar {
+            root.add_widget(b);
+        }
         let add = ui::icon_button(StandardIcon::Add, &tr("Ajouter"));
         add.set_style(ButtonStyle::Accent);
         add.add_native_class("fab");
@@ -122,26 +280,16 @@ impl Manage {
             nav: nav.clone(),
             head,
             list,
-            view: Cell::new(View::Rooms),
+            empty,
+            view,
+            inside,
             rows: RefCell::default(),
             selected: RefCell::default(),
-            bars,
+            bar,
             add,
             people: people::People::default(),
         });
-        let mut views = vec![(View::Rooms, tr("Salles")), (View::Devices, tr("Boîtiers"))];
-        let admin = app().session().is_some_and(|s| s.admin());
-        views.push((View::Users, tr("Comptes")));
-        if admin {
-            views.push((View::Groups, tr("Groupes")));
-        }
-        let m = me.clone();
-        top.add_widget(&kit::choice(&views, &View::Rooms, move |v| {
-            m.view.set(v);
-            m.selected.borrow_mut().clear();
-            m.refresh();
-        }));
-
+        me.list.set_accessible_name(&me.title());
         let m = me.clone();
         me.list.current_row_changed().connect(move |i| {
             if let Some(i) = i {
@@ -156,29 +304,16 @@ impl Manage {
         });
         let m = me.clone();
         me.add.clicked().connect(move |_| {
-            let _ = m.nav.push(match m.view.get() {
-                View::Rooms | View::Devices => "new",
-                View::Users => "user/new",
-                View::Groups => "group/new",
+            let _ = m.nav.push(&match (m.view, m.inside) {
+                (View::Users, _) => "user/new".to_string(),
+                (View::Groups, _) => "group/new".into(),
+                (_, Some(id)) => format!("new/{id}"),
+                _ => "new".into(),
             });
         });
-        for (i, f) in [bulk_setpoint as fn(&Rc<Manage>), bulk_move, bulk_delete, |m| {
-            m.unselect();
-        }]
-        .into_iter()
-        .enumerate()
-        {
+        for (b, (_, _, f)) in buttons.iter().zip(tools) {
             let m = me.clone();
-            rooms[i].clicked().connect(move |_| f(&m));
-        }
-        for (i, f) in [people::bulk_role as fn(&Rc<Manage>), people::bulk_groups, people::bulk_access, |m| {
-            m.unselect();
-        }]
-        .into_iter()
-        .enumerate()
-        {
-            let m = me.clone();
-            users[i].clicked().connect(move |_| f(&m));
+            b.clicked().connect(move |_| f(&m));
         }
         let m = me.clone();
         own(&me.root, app().tree_changed.connect(move |_| m.fill()));
@@ -186,10 +321,33 @@ impl Manage {
         me
     }
 
+    fn node(&self) -> Option<Node> {
+        let id = self.inside?;
+        app().tree()?.nodes.iter().find(|n| n.id == id).cloned()
+    }
+
+    fn title(&self) -> String {
+        match self.view {
+            View::Rooms => self.node().map(|n| n.name()).unwrap_or_default(),
+            View::Devices => tr("Boîtiers"),
+            View::Users => tr("Comptes"),
+            View::Groups => tr("Groupes"),
+        }
+    }
+
+    fn route(&self) -> String {
+        match self.view {
+            View::Rooms => format!("level/{}", self.inside.unwrap_or(0)),
+            View::Devices => "devices".into(),
+            View::Users => "users".into(),
+            View::Groups => "groups".into(),
+        }
+    }
+
     /// Relit les comptes s'ils sont affichés, et redessine la liste.
     pub fn refresh(self: &Rc<Self>) {
         self.list.set_current_row(None);
-        if matches!(self.view.get(), View::Users | View::Groups) {
+        if matches!(self.view, View::Users | View::Groups) {
             let m = self.clone();
             self.people.load(move || m.fill());
         }
@@ -207,19 +365,29 @@ impl Manage {
     }
 
     fn fill(self: &Rc<Self>) {
-        let rows = match self.view.get() {
-            View::Rooms => rooms(),
+        let rows = match self.view {
+            View::Rooms => {
+                // Supprimé depuis sa fiche : son écran n'a plus lieu d'être
+                if self.node().is_none() {
+                    if app().tree().is_some() && self.nav.route().as_deref() == Some(&self.route()) {
+                        self.nav.back();
+                    }
+                    return;
+                }
+                inside(self.inside)
+            }
             View::Devices => devices(),
             View::Users => self.people.user_rows(),
             View::Groups => self.people.group_rows(),
         };
+        self.selected.borrow_mut().retain(|id| rows.iter().any(|r| r.0 == *id));
         *self.rows.borrow_mut() = rows;
         self.show();
     }
 
     fn show(self: &Rc<Self>) {
         let sel = self.selected.borrow().clone();
-        let (view, rows) = (self.view.get(), self.rows.borrow());
+        let (view, rows) = (self.view, self.rows.borrow());
         let accent = theme::accent_shown();
         let items: Vec<ListItem> = rows
             .iter()
@@ -229,43 +397,70 @@ impl Manage {
             self.list.set_items(items);
         }
         let n = sel.len();
+        let node = self.node();
         if n > 0 {
             self.head.set(&tr1("{0} choisi(s)", n), &tr("Touche d'autres lignes pour les ajouter."));
         } else {
             self.head.set(
-                &tr("Gérer"),
-                &match view {
-                    View::Rooms => tr1("{0} bâtiments, étages et salles", rows.len()),
-                    View::Devices => tr1("{0} boîtiers", rows.len()),
-                    View::Users => tr1("{0} compte(s)", rows.len()),
-                    View::Groups => tr1("{0} groupe(s)", rows.len()),
+                &self.title(),
+                &match (view, &node) {
+                    (View::Rooms, Some(x)) => {
+                        let tree = app().tree().unwrap_or_default();
+                        match Index::new(&tree).path_text(x.id) {
+                            p if p.is_empty() => x.kind.label(),
+                            p => format!("{}, {p}", x.kind.label()),
+                        }
+                    }
+                    (View::Devices, _) => tr1("{0} boîtier(s)", rows.len()),
+                    (View::Users, _) if self.people.counts().0.is_some() => tr1("{0} compte(s)", rows.len()),
+                    (View::Groups, _) if self.people.counts().1.is_some() => tr1("{0} groupe(s)", rows.len()),
+                    _ => tr("Chargement…"),
                 },
             );
         }
-        for (v, b) in &self.bars {
-            b.set_visible(n > 0 && (*v == view || (*v == View::Rooms && view == View::Devices)));
+        let room = node.as_ref().is_some_and(|x| x.kind == RoomKind::Room);
+        self.empty.set_text(if room { tr("Aucun boîtier dans cette salle.") } else { tr("Rien ici pour le moment.") });
+        self.empty.set_visible(rows.is_empty() && matches!(view, View::Rooms | View::Devices));
+        if let Some(b) = &self.bar {
+            b.set_visible(n > 0);
         }
-        self.add.set_visible(n == 0 && view != View::Devices);
+        self.add.set_visible(n == 0 && view != View::Devices && !room);
         // La dernière ligne reste lisible au-dessus de la barre
         self.list.set_margins(Margins { left: 16, top: 0, right: 16, bottom: if n > 0 { 84 } else { 0 } });
-        let me = self.clone();
+        app().set_actions(&self.route(), self.actions());
+    }
+
+    fn actions(self: &Rc<Self>) -> Vec<Act> {
         let mut l: Vec<Act> = Vec::new();
-        if view == View::Users {
+        if let (View::Rooms, Some(id)) = (self.view, self.inside) {
+            let go = |route: String| {
+                let n = self.nav.clone();
+                move || {
+                    let _ = n.push(&route);
+                }
+            };
+            l.push(act(StandardIcon::Edit, &tr("Modifier"), go(format!("element/{id}"))));
+            let me = self.clone();
+            l.push(more(StandardIcon::Thermometer, &tr("Changer la consigne"), move || setpoint(&me, vec![id])));
+            l.push(more(StandardIcon::Chart, &tr("Voir la page"), go(format!("room/{id}"))));
+        }
+        if self.view == View::Users {
+            let me = self.clone();
             l.push(act(StandardIcon::Import, &tr("Importer des utilisateurs"), move || people::import(&me)));
         }
-        let me = self.clone();
-        l.push(more(StandardIcon::SelectAll, &tr("Tout sélectionner"), move || {
-            if me.view.get() != View::Groups {
+        if self.view != View::Groups {
+            let me = self.clone();
+            l.push(more(StandardIcon::SelectAll, &tr("Tout sélectionner"), move || {
                 *me.selected.borrow_mut() = me.rows.borrow().iter().map(|r| r.0).collect();
                 me.show();
-            }
-        }));
-        app().set_actions("manage", l);
+            }));
+        }
+        l
     }
 
     fn pick(self: &Rc<Self>, i: usize) {
         let Some(id) = self.rows.borrow().get(i).map(|r| r.0) else { return };
-        if self.view.get() == View::Groups {
+        if self.view == View::Groups {
             return;
         }
         {
@@ -283,34 +478,30 @@ impl Manage {
             return self.pick(i);
         }
         let Some(id) = self.rows.borrow().get(i).map(|r| r.0) else { return };
-        let _ = self.nav.push(&match self.view.get() {
-            View::Rooms => format!("element/{id}"),
-            View::Devices => format!("room/{id}"),
-            View::Users => format!("user/{id}"),
-            View::Groups => format!("group/{id}"),
-        });
+        let route = match self.view {
+            View::Rooms => app().tree().and_then(|t| t.nodes.iter().find(|n| n.id == id).map(route_of)),
+            View::Devices => Some(format!("room/{id}")),
+            View::Users => Some(format!("user/{id}")),
+            View::Groups => Some(format!("group/{id}")),
+        };
+        if let Some(r) = route {
+            let _ = self.nav.push(&r);
+        }
     }
 }
 
-fn rooms() -> Vec<(i64, ListItem)> {
+/// Le contenu direct d'un élément.
+fn inside(id: Option<i64>) -> Vec<(i64, ListItem)> {
     let Some(tree) = app().tree() else { return Vec::new() };
     let ix = Index::new(&tree);
-    fn walk(ix: &Index, parent: Option<i64>, depth: u32, out: &mut Vec<(i64, ListItem)>) {
-        for n in ix.children(parent).into_iter().filter(|n| n.kind != RoomKind::Device) {
-            let mut about = vec![n.kind.label()];
-            if let Some(s) = n.setpoint_value() {
-                about.push(tr1("consigne {0}°", format::t(Some(s))));
-            }
-            if n.kind == RoomKind::Room && n.devices > 0 {
-                about.push(tr1("{0} boîtier(s)", n.devices));
-            }
-            out.push((n.id, ListItem { title: n.name(), subtitle: Some(about.join(", ")), icon: Some(n.kind.icon()), indent: depth, ..Default::default() }));
-            walk(ix, Some(n.id), depth + 1, out);
-        }
-    }
-    let mut out = Vec::new();
-    walk(&ix, None, 0, &mut out);
-    out
+    ix.children(id)
+        .into_iter()
+        .map(|n| {
+            let about = about(&ix, n);
+            let about = if about.is_empty() { tr("Aucune mesure") } else { about };
+            (n.id, ListItem { title: n.name(), subtitle: Some(about), icon: Some(n.kind.icon()), ..Default::default() })
+        })
+        .collect()
 }
 
 /// Les boîtiers, ceux qui ne sont rattachés à rien d'abord.
@@ -333,9 +524,9 @@ fn devices() -> Vec<(i64, ListItem)> {
 
 // ── Actions sur la sélection ────────────────────────────────────────────
 
-fn bulk_setpoint(m: &Rc<Manage>) {
+fn setpoint(m: &Rc<Manage>, ids: Vec<i64>) {
     let Some(tree) = app().tree() else { return };
-    let ids: Vec<i64> = m.selected.borrow().iter().copied().filter(|id| tree.nodes.iter().any(|n| n.id == *id && n.kind != RoomKind::Device)).collect();
+    let ids: Vec<i64> = ids.into_iter().filter(|id| tree.nodes.iter().any(|n| n.id == *id && n.kind != RoomKind::Device)).collect();
     if ids.is_empty() {
         return app().toast(&tr("Les boîtiers suivent leur salle : choisis un bâtiment, un étage ou une salle."), Tone::Warning);
     }

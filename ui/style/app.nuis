@@ -49,6 +49,13 @@ Card.panel {
     padding: 16;
 }
 Card.panel > VBox { spacing: 12; }
+// Liste de Gérer (table.rs) : ses lignes vont d'un bord à l'autre.
+Card.table {
+    background: $card;
+    border: 1 $hair;
+    corner-radius: $radius;
+    padding: 0;
+}
 Label.panel-title { text-style: heading; }
 
 // Ligne « icône, titre et détail, valeur, flèche » (À propos, Profil).

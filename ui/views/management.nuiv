@@ -1,14 +1,14 @@
-<!-- Gestion : salles et bâtiments en tableau, utilisateurs et groupes. -->
+<!-- Gérer : salles, boîtiers, utilisateurs, groupes. -->
 <ScrollArea id="root" class="page">
   <VBox>
     <VBox class="page-body">
       <HBox class="page-head">
         <VBox class="page-titles">
-          <Label id="title" class="page-title">Gestion des salles</Label>
+          <Label id="title" class="page-title">Gérer</Label>
         </VBox>
         <HBox id="actions" spacing="8" v-align="end"/>
       </HBox>
-      <Segmented id="tabs" class="page-tabs" items="Salles et bâtiments;Utilisateurs et groupes" selected="0"/>
+      <Segmented id="tabs" class="page-tabs" items="Salles;Boîtiers" selected="0"/>
       <VBox id="body" spacing="12"/>
       <Spacer/>
     </VBox>
