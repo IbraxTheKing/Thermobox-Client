@@ -99,7 +99,8 @@ def step(name, *check, exact=True):
 
 
 print(sh('getprop ro.build.version.release'), sh('wm size'))
-sh('settings put global window_animation_scale 1; logcat -c')
+# The emulator's own apps may hang: their dialogs would cover the screen
+sh('settings put global hide_error_dialogs 1; settings put global window_animation_scale 1; logcat -c')
 start = sh(f'am start -W -n {APP}/org.nativeui.NativeUiActivity')
 t = re.search(r'TotalTime: (\d+)', start)
 print(start)
