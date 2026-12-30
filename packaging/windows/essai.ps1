@@ -6,7 +6,9 @@ $ErrorActionPreference = 'Stop'
 Get-AppxPackage *WindowsAppRuntime* | ForEach-Object { Write-Host "Retiré : $($_.Name)"; Remove-AppxPackage $_ -ErrorAction SilentlyContinue }
 
 "Installateur : {0:N1} Mo" -f ((Get-Item $Setup).Length / 1MB)
-Start-Process $Setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+# Sans -Wait, qui attendrait aussi l'application que l'installateur lance
+$i = Start-Process $Setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+if (-not $i.WaitForExit(180000)) { throw 'L''installateur ne finit pas' }
 Get-Process thermobox -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 2
 $dir = "$env:LOCALAPPDATA\Programs\ThermoBox"
