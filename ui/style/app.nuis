@@ -38,7 +38,7 @@ VBox.page-titles { spacing: 2; h-expand: true; }
 Label.eyebrow { text-style: caption; tone: accent; }
 Label.page-title { text-style: large-title; }
 Label.dim { text-style: caption; tone: dim; wrap: true; }
-Label.lead { text-style: lead; wrap: true; }
+Label.lead { text-style: heading; wrap: true; }
 Label.section { text-style: heading; margin-top: 8; }
 
 // ── Cartes ──────────────────────────────────────────────────────────────
@@ -49,6 +49,13 @@ Card.panel {
     padding: 16;
 }
 Card.panel > VBox { spacing: 12; }
+// Liste de Gérer (table.rs) : ses lignes vont d'un bord à l'autre.
+Card.table {
+    background: $card;
+    border: 1 $hair;
+    corner-radius: $radius;
+    padding: 0;
+}
 Label.panel-title { text-style: heading; }
 
 // Ligne « icône, titre et détail, valeur, flèche » (À propos, Profil).
@@ -94,7 +101,7 @@ Label.stat-value { text-style: title; }
 
 // ── Aperçu / Maison ─────────────────────────────────────────────────────
 Label.greeting { text-style: strong; tone: accent; }
-RichText.home-sentence { text-style: lead; max-width: 440; h-align: start; }
+RichText.home-sentence { text-style: heading; max-width: 440; h-align: start; }
 HBox.card-sizes { spacing: 2; v-align: end; }
 HBox.card-sizes > Button { button-style: flat; }
 HBox.lights { spacing: 8; }

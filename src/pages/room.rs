@@ -12,6 +12,7 @@ use chrono::{Local, TimeZone};
 use nativeui::prelude::*;
 
 use crate::api::models::{DetailElement, History, Node, RoomKind, SetpointSending};
+use crate::app::OrToast;
 use crate::app::{app, call, request, Any, Page};
 use crate::chart::{self, Pt};
 use crate::colors::{room_color, tint_strong, RoomState};
@@ -33,6 +34,9 @@ pub struct RoomPage {
     root: ScrollArea,
     _view: View,
     body: VBoxLayout,
+    /// Les panneaux des plugins, sous la salle.
+    plugins: VBoxLayout,
+    plugins_key: RefCell<String>,
     id: Cell<Option<i64>>,
     detail: RefCell<Option<DetailElement>>,
     hours: Cell<i64>,
@@ -64,8 +68,11 @@ pub fn build() {
     let view = crate::views::view(nativeui::include_ui!("ui/views/room.nuiv"));
     let root: ScrollArea = view.get("root");
     let body: VBoxLayout = view.get("body");
+    let plugins: VBoxLayout = view.get("plugins");
     let me = Rc::new(RoomPage {
         root,
+        plugins,
+        plugins_key: RefCell::new(String::new()),
         _view: view,
         body,
         id: Cell::new(None),
@@ -107,12 +114,16 @@ impl Page for RoomPage {
             self.body.add_widget(&ui::loading(&tr("Chargement…")));
         }
         self.load(id, !same);
+        if !same {
+            self.fill_plugins(true);
+        }
     }
     fn refresh(&self) {
         // L'arbre a été rechargé (30 s) : les valeurs de la salle aussi.
         if let Some(id) = self.id.get() {
             self.load(id, false);
         }
+        self.fill_plugins(false);
     }
     fn title(&self, arg: Option<i64>) -> Option<String> {
         let t = app().tree()?;
@@ -121,6 +132,20 @@ impl Page for RoomPage {
 }
 
 impl RoomPage {
+    /// Les panneaux des plugins (`ui.panel`, slot « room ») avec la salle : quand
+    /// elle change, ou quand leur liste change.
+    fn fill_plugins(&self, always: bool) {
+        let key = crate::plugins::panels_key("room");
+        if !always && *self.plugins_key.borrow() == key {
+            return;
+        }
+        *self.plugins_key.borrow_mut() = key;
+        let Some(id) = self.id.get() else { return };
+        let node = app().tree().and_then(|t| t.nodes.iter().find(|n| n.id == id).cloned());
+        let (name, kind) = node.map(|n| (n.name(), format!("{:?}", n.kind).to_lowercase())).unwrap_or_default();
+        crate::plugins::fill_panels(2, "room", serde_json::json!({ "id": id, "name": name, "kind": kind }), &self.plugins);
+    }
+
     fn load(&self, id: i64, full: bool) {
         let gen = self.generation.get() + 1;
         self.generation.set(gen);
@@ -182,14 +207,6 @@ impl RoomPage {
 
         // En-tête : chemin, nom, favori, lien vers l'arbre
         let head = HBoxLayout::with_spacing(12);
-        // Retour dans la page, à gauche du titre (client Tauri).
-        if a.can_go_back() {
-            let back = ui::icon_button(StandardIcon::Back, &tr("Retour"));
-            back.set_style(ButtonStyle::Flat);
-            back.set_valign(Align::Center);
-            back.clicked().connect(|_| app().back());
-            head.add_widget(&back);
-        }
         let titles = VBoxLayout::with_spacing(2);
         let crumbs = HBoxLayout::with_spacing(6);
         let kind = Badge::new(&e.kind.label(), Tone::Neutral);
@@ -339,7 +356,7 @@ impl RoomPage {
             // Maison : la phrase, le cadran, « Régler sur … »
             let sentence = home_sentence(&e, state, delta, device);
             if !sentence.is_empty() {
-                let l = Label::styled(&sentence, TextStyle::Lead);
+                let l = Label::styled(&sentence, TextStyle::Heading);
                 l.set_halign(Align::Center);
                 rv.add_widget(&l);
             }
@@ -421,7 +438,6 @@ impl RoomPage {
                 ov.set_hexpand(true);
                 ov.set_valign(if panel { Align::Fill } else { Align::Center });
                 let img = ImageView::new();
-                img.set_cover(true);
                 img.set_minimum_size(240, 340);
                 img.set_hexpand(true);
                 img.set_corner_radius(28);
@@ -848,7 +864,7 @@ impl RoomPage {
                     },
                 );
             },
-        );
+        ).or_toast();
     }
 
     fn remove_photo(&self) {

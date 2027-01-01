@@ -61,7 +61,7 @@ fn list_row(icon: Option<StandardIcon>, title: &str, detail: &str, value: Option
         r.set_tool_tip(&u);
         r.on_click(move || {
             if let Err(e) = app().app.open_url(&u) {
-                app().toast(&e, Tone::Error);
+                app().toast(&e.to_string(), Tone::Error);
             }
         });
     }

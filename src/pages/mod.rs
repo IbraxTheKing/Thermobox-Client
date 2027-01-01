@@ -8,11 +8,13 @@ pub mod dashboard;
 pub mod login;
 pub mod management;
 pub mod measurements;
+pub mod plugins;
 pub mod preferences;
 pub mod profile;
 pub mod room;
 pub mod rooms;
 pub mod server;
+pub mod server_plugins;
 pub mod updates;
 
 thread_local! {
@@ -45,4 +47,5 @@ pub fn build_all() {
     preferences::build();
     profile::build();
     about::build();
+    plugins::build();
 }

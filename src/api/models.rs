@@ -377,6 +377,24 @@ pub struct ServerInfo {
     pub features: Vec<String>,
     #[serde(default)]
     pub display_name: Option<String>,
+    /// Port où il répond aussi en HTTPS (27.1).
+    #[serde(default)]
+    pub https_port: Option<u16>,
+}
+
+/// HTTPS du serveur (`GET /server/https`, 27.1).
+#[derive(Clone, Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HttpsStatus {
+    pub enabled: bool,
+    pub running: bool,
+    /// Décidé sur la machine du serveur (THERMOBOX_HTTPS).
+    pub locked: bool,
+    pub port: u16,
+    pub error: Option<String>,
+    pub self_signed: Option<bool>,
+    pub fingerprint: Option<String>,
+    pub valid_until: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Default)]

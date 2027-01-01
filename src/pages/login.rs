@@ -33,7 +33,7 @@ fn brand(v: &VBoxLayout) {
     b.set_halign(Align::Center);
     let logo = ImageView::new();
     logo.set_minimum_size(72, 72);
-    logo.set_max_width(72);
+    logo.set_maximum_width(72);
     logo.set_halign(Align::Center);
     if let Some((w, h, px)) = ui::decode(include_bytes!("../../assets/logo.png"), 144) {
         logo.set_rgba(w, h, px);
@@ -54,7 +54,7 @@ fn auth_root() -> (ui::PageRoot, VBoxLayout) {
     let root = ui::page_root(-1);
     let col = VBoxLayout::new();
     col.set_class("auth-column", true);
-    col.set_max_width(440);
+    col.set_maximum_width(440);
     root.body.add_widget(&col);
     (root, col)
 }
@@ -153,7 +153,7 @@ impl Login {
         let m = me.clone();
         me.password.return_pressed().connect(move |_| m.log_in());
         let m = me.clone();
-        me.username.return_pressed().connect(move |_| m.password.grab_focus());
+        me.username.return_pressed().connect(move |_| m.password.set_focus());
         let m = me.clone();
         other.clicked().connect(move |_| {
             *m.chosen.borrow_mut() = None;
@@ -171,6 +171,33 @@ impl Login {
         });
         settings.clicked().connect(|_| app().goto("preferences", None));
         about.clicked().connect(|_| app().goto("about", None));
+        // Les serveurs du réseau local, sous l'adresse
+        let m = me.clone();
+        me.server_field.add_widget(&crate::nearby::list(move |found| {
+            let v = VBoxLayout::with_spacing(2);
+            for f in found {
+                let (name, detail) = crate::nearby::label(f);
+                let row = HBoxLayout::with_spacing(10);
+                let icon = Icon::new(StandardIcon::Server);
+                icon.set_tone(Tone::Accent);
+                icon.set_valign(Align::Center);
+                row.add_widget(&icon);
+                let t = VBoxLayout::new();
+                t.set_hexpand(true);
+                t.add_widget(&Label::styled(&name, TextStyle::Strong));
+                t.add_widget(&ui::dim(&detail));
+                row.add_widget(&t);
+                row.set_padding_all(6);
+                row.set_corner_radius(8);
+                let (m, base) = (m.clone(), f.base.clone());
+                row.on_click(move || {
+                    m.server.set_text(api::readable(&base));
+                    m.username.set_focus();
+                });
+                v.add_widget(&row);
+            }
+            v
+        }));
         LOGIN.with(|l| *l.borrow_mut() = Some(me.clone()));
         me
     }
@@ -206,7 +233,7 @@ impl Login {
             let head = HBoxLayout::with_spacing(8);
             let logo = ImageView::new();
             logo.set_minimum_size(18, 18);
-            logo.set_max_width(18);
+            logo.set_maximum_width(18);
             head.add_widget(&logo);
             let lv = logo.clone();
             ui::server_logo(&base, 18, move |img| lv.set_rgba(img.0, img.1, img.2.clone()));
@@ -417,7 +444,7 @@ impl Login {
                         }
                         Err(e) if e.certificate.is_some() => {
                             let (host, fp) = e.certificate.clone().unwrap();
-                            l.fail(&e.message);
+                            l.fail(&tr("Compare l'empreinte du certificat pour continuer."));
                             ui::trust_dialog(&host, &fp, || with_login(|l| l.log_in()));
                         }
                         Err(e) if e.is(401) => l.fail(&tr("Nom d'utilisateur ou mot de passe incorrect")),
@@ -451,7 +478,7 @@ fn open_saved(acc: &Account) {
         with_login(|l| {
             *l.chosen.borrow_mut() = Some(acc.clone());
             l.render();
-            l.password.grab_focus();
+            l.password.set_focus();
         });
     }
 }
@@ -468,9 +495,9 @@ impl Page for Login {
             .translate((0.0, 24.0), (0.0, 0.0))
             .start();
         if self.chosen.borrow().is_some() {
-            self.password.grab_focus();
+            self.password.set_focus();
         } else if self.username.text().is_empty() {
-            self.username.grab_focus();
+            self.username.set_focus();
         }
     }
     fn title(&self, _arg: Option<i64>) -> Option<String> {
@@ -586,7 +613,7 @@ impl Page for Register {
     fn show(&self, _arg: Option<i64>) {
         with_login(|l| self.server.set_text(l.server.text()));
         self.error.set_visible(false);
-        self.username.grab_focus();
+        self.username.set_focus();
     }
     fn title(&self, _arg: Option<i64>) -> Option<String> {
         Some(tr("Créer un compte"))
@@ -762,7 +789,7 @@ impl Page for Password {
             },
         );
         let _ = &self.intro;
-        self.current.grab_focus();
+        self.current.set_focus();
     }
     fn title(&self, _arg: Option<i64>) -> Option<String> {
         Some(tr("Mot de passe"))

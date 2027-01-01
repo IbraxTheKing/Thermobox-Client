@@ -95,18 +95,29 @@ pub fn dark() -> bool {
     }
 }
 
+/// Vrai : les couleurs du système par défaut, au lieu du vert de ThermoBox
+/// (Android 12 et plus récent, où l'utilisateur choisit les siennes).
+///
+/// Les réglages de l'appareil peuvent les refuser (`system_colors`).
+pub static SYSTEM_COLORS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Couleur d'accent effective (`None` : celle du système).
 pub fn accent() -> Option<Color> {
     let a = app();
     let choice = a.prefs.borrow().accent.clone();
     let dk = dark();
-    if choice == "default" {
+    let system = SYSTEM_COLORS.load(std::sync::atomic::Ordering::Relaxed) && a.prefs.borrow().system_colors;
+    if choice == "default" && !system {
         if let Some(s) = season() {
             return Some(palette_color(s.h, s.c, dk));
         }
+        // iOS : le vert de la marque, éclairci pour rester lisible sur le verre sombre.
+        if cfg!(target_os = "ios") && dk {
+            return Some(Color::hex("#7FD6B0"));
+        }
         return Some(DEFAULT_ACCENT);
     }
-    if choice == "system" {
+    if choice == "system" || system {
         return None;
     }
     if let Some(p) = PALETTES.iter().find(|p| p.id == choice) {
@@ -125,7 +136,8 @@ pub fn accent_shown() -> Color {
 
 /// Teinte légère du fond de fenêtre, dérivée de l'accent.
 pub fn tint() -> Option<Color> {
-    if !app().prefs.borrow().tint {
+    // Le fond de Material porte déjà la teinte ; celui d'iOS est posé par `apply`.
+    if cfg!(any(target_os = "android", target_os = "ios")) || !app().prefs.borrow().tint {
         return None;
     }
     let (_, c, h) = to_oklch(accent_shown());
@@ -153,6 +165,8 @@ pub fn apply() {
     let accent = accent();
     let tint = tint();
     let blur = a.prefs.borrow().blur;
+    #[cfg(target_os = "ios")]
+    a.win.set_background(Some(Color::hex(if dark() { "#0B0F0D" } else { "#EEF2EE" })));
     let last = LAST.with(|l| *l.borrow());
     let (s0, a0, t0, b0) = match last {
         Some(x) => (Some(x.0), Some(x.1), Some(x.2), Some(x.3)),
@@ -164,7 +178,7 @@ pub fn apply() {
     if a0 != Some(accent) {
         a.app.set_accent_color(accent);
     }
-    if t0 != Some(tint) {
+    if t0 != Some(tint) && !cfg!(target_os = "ios") {
         a.win.set_tint(tint);
     }
     if b0 != Some(blur) {

@@ -14,6 +14,8 @@ use nativeui::prelude::*;
 use crate::api::models::{Node, ServerInfo, TemperatureLimits, Tree, User, UserRole};
 use crate::api::{self, Api, ApiError, ApiResult};
 use crate::i18n::{tr, tr1, tr2};
+pub use crate::ui::{any, Any};
+pub use crate::work::spawn;
 use crate::store::{self, Account, Accounts, Preferences};
 use crate::{format, theme, ui};
 
@@ -29,20 +31,6 @@ pub trait Page {
     fn title(&self, _arg: Option<i64>) -> Option<String> {
         None
     }
-}
-
-/// Un widget dont on ne connaît que l'identifiant.
-#[derive(Clone, Copy)]
-pub struct Any(pub WidgetId);
-
-impl Widget for Any {
-    fn widget_id(&self) -> WidgetId {
-        self.0
-    }
-}
-
-pub fn any(w: &impl Widget) -> Any {
-    Any(w.widget_id())
 }
 
 /// La session ouverte.
@@ -89,12 +77,17 @@ pub struct App {
     pub pages: RefCell<HashMap<&'static str, Rc<dyn Page>>>,
     pub route: RefCell<Option<Route>>,
     pub history: RefCell<Vec<Route>>,
+    /// Pages quittées par Retour, la prochaine à la fin (Suivant).
+    future: RefCell<Vec<Route>>,
     /// Message à montrer sur l'écran de connexion (session terminée…).
     pub login_notice: RefCell<Option<(String, String, Tone)>>,
     pub update_badge: Cell<bool>,
     tree_loading: Cell<bool>,
     switching: Cell<bool>,
     poll: Timer,
+    /// La fenêtre est-elle active, et relectures sautées depuis qu'elle ne l'est plus.
+    active: Cell<bool>,
+    skipped: Cell<u32>,
 }
 
 thread_local! {
@@ -103,65 +96,6 @@ thread_local! {
 
 pub fn app() -> Rc<App> {
     APP.with(|a| a.borrow().clone().expect("application non démarrée"))
-}
-
-/// Travail en arrière-plan, puis `done` sur le fil de l'interface.
-pub fn spawn<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T) + 'static) {
-    let (tx, rx) = nativeui::channel::<T>();
-    let done = RefCell::new(Some(done));
-    rx.attach(move |v| {
-        if let Some(d) = done.borrow_mut().take() {
-            d(v)
-        }
-    });
-    pool().send(Box::new(move || {
-        let _ = tx.send(work());
-    }));
-}
-
-/// Travail en arrière-plan : un petit nombre de fils fixes au lieu d'un
-/// fil par requête. Avec un gros serveur (des milliers de salles, des
-/// millions de mesures), des centaines de requêtes simultanées faisaient
-/// tomber l'application ; ici elles attendent leur tour.
-const WORKERS: usize = 6;
-
-type Job = Box<dyn FnOnce() + Send>;
-
-struct Pool {
-    tx: std::sync::Mutex<std::sync::mpsc::Sender<Job>>,
-}
-
-impl Pool {
-    fn send(&self, job: Job) {
-        if let Ok(tx) = self.tx.lock() {
-            let _ = tx.send(job);
-        }
-    }
-}
-
-fn pool() -> &'static Pool {
-    static POOL: std::sync::OnceLock<Pool> = std::sync::OnceLock::new();
-    POOL.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::channel::<Job>();
-        let rx = std::sync::Arc::new(std::sync::Mutex::new(rx));
-        for i in 0..WORKERS {
-            let rx = rx.clone();
-            let _ = std::thread::Builder::new().name(format!("thermobox-{i}")).spawn(move || loop {
-                let job = match rx.lock() {
-                    Ok(r) => r.recv(),
-                    Err(_) => return,
-                };
-                match job {
-                    // Une panique dans un travail ne tue pas le fil.
-                    Ok(j) => {
-                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(j));
-                    }
-                    Err(_) => return,
-                }
-            });
-        }
-        Pool { tx: std::sync::Mutex::new(tx) }
-    })
 }
 
 /// Appel au serveur de la session : `done` reçoit le résultat ; une
@@ -218,11 +152,14 @@ impl App {
             pages: RefCell::new(HashMap::new()),
             route: RefCell::new(None),
             history: RefCell::new(Vec::new()),
+            future: RefCell::new(Vec::new()),
             login_notice: RefCell::new(None),
             update_badge: Cell::new(false),
             tree_loading: Cell::new(false),
             switching: Cell::new(false),
             poll: Timer::with_interval(30_000),
+            active: Cell::new(true),
+            skipped: Cell::new(0),
         });
         APP.with(|a| *a.borrow_mut() = Some(me.clone()));
         api::tls::set_pins(&store::load_pins());
@@ -236,10 +173,6 @@ impl App {
         w.resize(1280, 820);
         w.set_minimum_window_size(900, 600);
         w.set_sidebar_title("Thermobox");
-        // Barre latérale repliable (☰), réduite d'elle-même quand la fenêtre
-        // devient étroite ; pas de Retour dans la barre de titre (il est dans
-        // la page de la salle, comme le client Tauri).
-        w.set_sidebar_toggle(true);
         theme::apply();
 
         let me = self.clone();
@@ -254,6 +187,9 @@ impl App {
         });
         let me = self.clone();
         w.back_requested().connect(move |_| me.back());
+        // Balayage à deux doigts : la page est déjà en place.
+        let me = self.clone();
+        w.swiped().connect(move |d| me.travel(*d, StackTransition::None));
         let me = self.clone();
         w.action_triggered().connect(move |id| {
             // Entrées du menu du compte, puis raccourcis de la fenêtre.
@@ -269,13 +205,33 @@ impl App {
             me.prefs_changed.emit(&());
         });
         let me = self.clone();
+        self.app.lifecycle().connect(move |e| {
+            if let LifecycleEvent::WindowActivated(_, on) = e {
+                me.active.set(*on);
+                // De retour sur la fenêtre : à jour tout de suite.
+                if *on && me.skipped.replace(0) > 0 && me.session.borrow().is_some() {
+                    me.reload_tree();
+                }
+            }
+        });
+        let me = self.clone();
         self.poll.timeout().connect(move |_| {
-            // Fenêtre réduite ou cachée : rien à afficher, rien à demander
-            // (le client Tauri ne relit l'arbre que page visible).
-            if me.session.borrow().is_some() && me.win.is_shown() {
+            if me.session.borrow().is_some() && me.due(4) {
                 me.reload_tree();
             }
         });
+    }
+
+    /// Faut-il relire maintenant ? Oui quand la fenêtre est active, ou quand
+    /// le système ne le dit pas (NativeUI 1.0 sur ordinateur) ; sinon une fois
+    /// sur `every`.
+    pub fn due(&self, every: u32) -> bool {
+        if self.active.get() {
+            return true;
+        }
+        let n = self.skipped.get() + 1;
+        self.skipped.set(n);
+        n % every == 0
     }
 
     pub fn register(&self, id: &'static str, title: &str, root: &impl Widget, page: Rc<dyn Page>) {
@@ -306,6 +262,10 @@ impl App {
 
     pub fn server_name(&self, base: &str) -> Option<String> {
         self.servers.borrow().get(base).map(|i| i.display_name.clone().unwrap_or_else(|| i.name.clone())).filter(|n| !n.is_empty())
+    }
+
+    pub fn server_features(&self, base: &str) -> Vec<String> {
+        self.servers.borrow().get(base).map(|i| i.features.clone()).unwrap_or_default()
     }
 
     pub fn server_label(&self, base: &str) -> String {
@@ -354,9 +314,10 @@ impl App {
 
     pub fn show_login(self: &Rc<Self>) {
         self.poll.stop();
+        crate::plugins::stop_all();
         *self.session.borrow_mut() = None;
         *self.tree.borrow_mut() = None;
-        self.history.borrow_mut().clear();
+        self.forget_history();
         self.win.set_navigation(Vec::new(), Vec::new());
         self.win.set_back_enabled(false);
         self.win.set_shortcuts(Vec::new());
@@ -403,7 +364,7 @@ impl App {
         *self.session.borrow_mut() =
             Some(Session { api: Api::new(&acc.server, acc.token.as_deref()), user: user.clone(), key: acc.key.clone() });
         *self.tree.borrow_mut() = None;
-        self.history.borrow_mut().clear();
+        self.forget_history();
         if user.must_change_password == Some(true) {
             self.win.set_navigation(Vec::new(), Vec::new());
             self.goto_raw("password", None);
@@ -433,6 +394,8 @@ impl App {
             if let Ok((b, i)) = r {
                 me.remember_server(&b, i);
                 me.update_navigation();
+                // Les parties client des plugins de ce serveur (s'il en a et que l'appareil les accepte)
+                crate::plugins::sync_server_parts();
             }
         });
     }
@@ -441,9 +404,17 @@ impl App {
         self.update_navigation();
         self.set_shortcuts();
         self.win.set_sidebar_visible(!self.prefs.borrow().sidebar_collapsed);
-        self.goto_top("overview");
+        // La connexion ne fait pas partie de l'historique.
+        self.forget_history();
+        self.goto_raw("overview", None);
+        self.reload_tree();
+        self.poll.start();
+        crate::plugins::start_all();
         // `thermobox --open room/12` : ouvre directement une page.
         if let Some(r) = std::env::args().skip_while(|a| a != "--open").nth(1) {
+            if r.starts_with("plugin/") {
+                crate::plugins::navigate(&format!("/app/{r}"));
+            }
             let mut it = r.splitn(2, '/');
             let page = it.next().unwrap_or("overview").to_string();
             let arg = it.next().and_then(|x| x.parse().ok());
@@ -451,8 +422,6 @@ impl App {
                 self.goto(&page, arg);
             }
         }
-        self.reload_tree();
-        self.poll.start();
         crate::notify::start();
         crate::guide::maybe_start();
         let me = self.clone();
@@ -485,6 +454,11 @@ impl App {
                 NavItem::new("measurements", &tr("Mesures"), StandardIcon::Chart),
             ]
         };
+        // Les pages des plugins, puis la page des plugins
+        items.extend(crate::plugins::nav_items());
+        if crate::plugins::enabled() {
+            items.push(NavItem::new("plugins", &tr("Plugins"), StandardIcon::Extensions));
+        }
         if s.manager() {
             items.push(NavItem::new("management", &tr("Gérer"), StandardIcon::Sliders));
         }
@@ -718,6 +692,15 @@ impl App {
         // Chaque page affiche son grand titre ; pas d'en-tête en double.
         self.win.set_page_title("");
         self.switching.set(false);
+        let page = |l: &RefCell<Vec<Route>>| l.borrow().last().map(|r| r.page.clone());
+        // Le bouton Retour du système, dans la barre du haut.
+        self.win.set_back_enabled(self.can_go_back());
+        self.win.set_swipe_pages(page(&self.history).as_deref(), page(&self.future).as_deref());
+    }
+
+    fn forget_history(&self) {
+        self.history.borrow_mut().clear();
+        self.future.borrow_mut().clear();
     }
 
     /// Nom de la page dans la barre de titre (« Thermobox · Salle 101 »,
@@ -734,24 +717,41 @@ impl App {
         !self.history.borrow().is_empty()
     }
 
-    /// Ouvre une page en gardant la précédente dans l'historique (Retour).
+    /// Ouvre une page ; la précédente reste dans l'historique (Retour).
     pub fn goto(&self, page: &str, arg: Option<i64>) {
-        let cur = self.route.borrow().clone();
-        if let Some(c) = cur {
-            if c.page == page && c.arg == arg {
-                return;
-            }
-            self.history.borrow_mut().push(c);
+        if !self.leave_for(page, arg) {
+            return;
         }
         self.win.set_page_transition(StackTransition::SlideForward);
         self.goto_raw(page, arg);
         self.win.set_page_transition(StackTransition::Platform);
     }
 
-    /// Destination de premier niveau : l'historique repart de zéro.
+    /// Destination de premier niveau (barre latérale) : Retour y ramène aussi,
+    /// comme dans les réglages de macOS et de Windows.
     pub fn goto_top(&self, page: &str) {
-        self.history.borrow_mut().clear();
-        self.goto_raw(page, None);
+        if self.leave_for(page, None) {
+            self.goto_raw(page, None);
+        }
+    }
+
+    /// Garde la page affichée dans l'historique ; `false` si c'est déjà celle
+    /// demandée.
+    fn leave_for(&self, page: &str, arg: Option<i64>) -> bool {
+        const MAX: usize = 50;
+        let cur = self.route.borrow().clone();
+        if let Some(c) = cur {
+            if c.page == page && c.arg == arg {
+                return false;
+            }
+            let mut h = self.history.borrow_mut();
+            h.push(c);
+            if h.len() > MAX {
+                h.remove(0);
+            }
+            self.future.borrow_mut().clear();
+        }
+        true
     }
 
     fn open_top(&self, page: &str) {
@@ -765,10 +765,25 @@ impl App {
     }
 
     pub fn back(&self) {
-        let prev = self.history.borrow_mut().pop();
-        if let Some(p) = prev {
-            self.win.set_page_transition(StackTransition::SlideBack);
-            self.goto_raw(&p.page, p.arg);
+        self.travel(SwipeDirection::Back, StackTransition::SlideBack);
+    }
+
+    /// Retourne à la page d'où l'on vient de revenir.
+    pub fn forward(&self) {
+        self.travel(SwipeDirection::Forward, StackTransition::SlideForward);
+    }
+
+    /// Une page en arrière ou en avant dans l'historique.
+    fn travel(&self, d: SwipeDirection, transition: StackTransition) {
+        let (from, to) = match d {
+            SwipeDirection::Back => (&self.history, &self.future),
+            SwipeDirection::Forward => (&self.future, &self.history),
+        };
+        let next = from.borrow_mut().pop();
+        if let Some(n) = next {
+            to.borrow_mut().extend(self.route.borrow().clone());
+            self.win.set_page_transition(transition);
+            self.goto_raw(&n.page, n.arg);
             self.win.set_page_transition(StackTransition::Platform);
         }
     }
@@ -808,7 +823,8 @@ impl App {
             ("refresh", "Primary+R"),
             ("refresh", "F5"),
             ("search", "Primary+F"),
-            ("back", "Alt+Left"),
+            ("back", ui::BACK_KEYS.0),
+            ("forward", ui::FORWARD_KEYS.0),
             ("keys", "F1"),
             ("sidebar", "Primary+B"),
         ];
@@ -847,6 +863,7 @@ impl App {
                 self.refresh_page();
             }
             "back" => self.back(),
+            "forward" => self.forward(),
             "sidebar" => {
                 let v = !self.win.is_sidebar_visible();
                 self.win.set_sidebar_visible(v);
@@ -872,5 +889,19 @@ pub fn tr_count(fr_one: &str, fr_many: &str, n: usize) -> String {
         tr1(fr_many, n)
     } else {
         tr1(fr_one, n)
+    }
+}
+
+/// Une demande au système (fichier, presse-papiers, notification) refusée ou
+/// absente de ce système se voit, au lieu de ne rien faire.
+pub trait OrToast {
+    fn or_toast(self);
+}
+
+impl OrToast for nativeui::PlatformResult<()> {
+    fn or_toast(self) {
+        if let Err(e) = self {
+            app().toast(&e.to_string(), Tone::Error);
+        }
     }
 }

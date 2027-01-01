@@ -261,6 +261,13 @@ pub fn server_info(base: &str) -> ApiResult<models::ServerInfo> {
     Api::decode(&b)
 }
 
+/// La même chose, sans attendre plus de `limit` (recherche sur le réseau).
+pub fn server_info_within(base: &str, limit: Duration) -> ApiResult<models::ServerInfo> {
+    let url = format!("{base}/server");
+    let (b, _, _) = Api::finish(agent().get(&url).timeout(limit).set("Accept", "application/json").call(), &url)?;
+    Api::decode(&b)
+}
+
 /// Logo du serveur (26.12), en octets.
 pub fn server_logo(base: &str, size: u32) -> ApiResult<Vec<u8>> {
     Api::new(base, None).get_bytes("/server/logo", &[("size", size.to_string())])

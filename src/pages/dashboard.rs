@@ -14,6 +14,7 @@ use std::rc::Rc;
 use nativeui::prelude::*;
 
 use crate::api::models::Point as ApiPoint;
+use crate::app::OrToast;
 use crate::app::{app, call, request, Any, Page};
 use crate::chart::{self, Pt};
 use crate::colors::{delta_color, room_color, tint_soft, tint_strong, RoomState, STATE_ORDER};
@@ -28,11 +29,12 @@ const TREND_PERIOD: i64 = 24 * 3_600_000;
 const TREND_VALIDITY: i64 = 5 * 60_000;
 const SPARKLINE_POINTS: usize = 96;
 const MAX_IDS: usize = 200;
-/// Cartes construites d'un coup : un écran et demi environ. La suite se
-/// construit quand le bas de la page approche (comme les cartes du client
-/// Tauri, dessinées à l'approche de l'écran) : avec des centaines de salles,
-/// ni les cartes ni leurs courbes ne sont toutes demandées au démarrage.
+/// Cartes construites d'un coup : un écran et demi environ, puis la suite
+/// entre deux images. Au-delà de `AUTO`, un bouton : avec des centaines de
+/// salles, ni les cartes ni leurs courbes ne sont toutes demandées.
 const BATCH: usize = 24;
+/// Cartes construites d'office ; les suivantes à la demande.
+const AUTO: usize = 120;
 /// Tailles des cartes (petites, moyennes, grandes) du client Tauri.
 const SIZES: [(f64, StandardIcon, &str); 3] = [
     (0.75, StandardIcon::Grid, "Petites cartes"),
@@ -69,7 +71,7 @@ pub fn focus_search() {
     }
     SEARCH.with(|s| {
         if let Some(e) = s.borrow().as_ref() {
-            e.grab_focus();
+            e.set_focus();
         }
     });
 }
@@ -97,6 +99,9 @@ pub struct Dashboard {
     lights: HBoxLayout,
     light_buttons: RefCell<Vec<(RoomState, PushButton)>>,
     toolbar: HBoxLayout,
+    /// Les panneaux des plugins (`ui.panel`, slot « dashboard »).
+    plugins: VBoxLayout,
+    plugins_key: RefCell<String>,
     search: LineEdit,
     building: ComboBox,
     building_ids: RefCell<Vec<Option<i64>>>,
@@ -105,8 +110,12 @@ pub struct Dashboard {
     content: VBoxLayout,
     sections: RefCell<HashMap<String, Section>>,
     queue: RefCell<VecDeque<Step>>,
-    scroll_pos: Cell<ScrollPosition>,
+    /// « Afficher la suite », sous la dernière carte construite.
+    more: PushButton,
+    /// Cartes encore à construire sans qu'on le demande.
+    budget: Cell<usize>,
     filling: Cell<bool>,
+    waiting: Cell<bool>,
     filters: RefCell<Filters>,
     trends: RefCell<HashMap<i64, Option<Vec<Pt>>>>,
     trends_at: Cell<i64>,
@@ -154,6 +163,11 @@ impl Dashboard {
         devices.set_visible(false);
         view.fill("devices", &devices.root);
         let content: VBoxLayout = view.get("content");
+        let more = PushButton::new("");
+        more.set_halign(Align::Center);
+        more.set_visible(false);
+        view.fill("more", &more);
+        let plugins_box: VBoxLayout = view.get("plugins");
 
         SEARCH.with(|s| *s.borrow_mut() = Some(search.clone()));
 
@@ -170,6 +184,8 @@ impl Dashboard {
             lights,
             light_buttons: RefCell::new(Vec::new()),
             toolbar,
+            plugins: plugins_box,
+            plugins_key: RefCell::new(String::new()),
             search,
             building,
             building_ids: RefCell::new(Vec::new()),
@@ -178,8 +194,10 @@ impl Dashboard {
             content,
             sections: RefCell::new(HashMap::new()),
             queue: RefCell::new(VecDeque::new()),
-            scroll_pos: Cell::new(ScrollPosition::default()),
+            more,
+            budget: Cell::new(AUTO),
             filling: Cell::new(false),
+            waiting: Cell::new(false),
             filters: RefCell::new(Filters::default()),
             trends: RefCell::new(HashMap::new()),
             trends_at: Cell::new(0),
@@ -204,9 +222,9 @@ impl Dashboard {
             });
         }
         let m = me.clone();
-        me.root.scrolled().connect(move |p| {
-            m.scroll_pos.set(*p);
-            m.fill_if_needed();
+        me.more.clicked().connect(move |_| {
+            m.budget.set(AUTO);
+            m.fill(BATCH);
         });
         let m = me.clone();
         me.search.text_changed().connect(move |t| {
@@ -579,6 +597,7 @@ impl Dashboard {
             }
         }
         // Le premier écran tout de suite, la suite à l'approche du bas.
+        self.budget.set(AUTO);
         self.fill(BATCH + BATCH / 2);
     }
 
@@ -621,27 +640,29 @@ impl Dashboard {
             }
         }
         self.filling.set(false);
+        self.budget.set(self.budget.get().saturating_sub(made));
         if made > 0 {
             self.load_trends(false);
         }
         if self.queue.borrow().is_empty() {
             self.animate_next.set(false);
-        } else if self.scroll_pos.get().viewport <= 0.0 {
-            // Système qui ne signale pas le défilement : le reste petit à
-            // petit, sans bloquer l'affichage.
-            Timer::single_shot(60, || crate::pages::dashboard_page().fill(BATCH));
+        } else if self.budget.get() > 0 {
+            // La suite petit à petit, sans bloquer l'affichage.
+            if !self.waiting.replace(true) {
+                Timer::single_shot(60, || {
+                    let p = crate::pages::dashboard_page();
+                    p.waiting.set(false);
+                    if p.budget.get() > 0 {
+                        p.fill(BATCH);
+                    }
+                });
+            }
         }
-    }
-
-    /// Le bas de la page approche (moins d'un écran) : la suite.
-    fn fill_if_needed(&self) {
-        if self.queue.borrow().is_empty() || self.filling.get() {
-            return;
-        }
-        let p = self.scroll_pos.get();
-        if p.viewport > 0.0 && p.remaining() < p.viewport {
-            self.fill(BATCH);
-        }
+        // Au-delà, un grand site attend qu'on le demande : des centaines de
+        // cartes jamais regardées coûteraient leur mémoire pour rien.
+        let left = self.queue.borrow().iter().filter(|s| matches!(s, Step::Card(..))).count();
+        self.more.set_visible(left > 0 && self.budget.get() == 0);
+        self.more.set_text(&tr1("Afficher la suite ({0} salles)", left));
     }
 
     fn flow(&self) -> FlowLayout {
@@ -887,6 +908,18 @@ impl Dashboard {
     }
 }
 
+impl Dashboard {
+    /// Les panneaux des plugins : à l'affichage, ou quand leur liste change.
+    fn fill_plugins(&self, always: bool) {
+        let key = crate::plugins::panels_key("dashboard");
+        if !always && *self.plugins_key.borrow() == key {
+            return;
+        }
+        *self.plugins_key.borrow_mut() = key;
+        crate::plugins::fill_panels(1, "dashboard", serde_json::Value::Null, &self.plugins);
+    }
+}
+
 impl Page for Dashboard {
     fn show(&self, _arg: Option<i64>) {
         self.shown.set(true);
@@ -895,9 +928,11 @@ impl Page for Dashboard {
         self.layout_key.borrow_mut().clear();
         self.render();
         self.update_notice();
+        self.fill_plugins(true);
     }
     fn refresh(&self) {
         self.render();
+        self.fill_plugins(false);
     }
     fn leave(&self) {
         self.shown.set(false);
@@ -1129,7 +1164,6 @@ impl RoomCard {
         // noir et blanc sur les cases du panneau).
         let photo = r.room.image.map(|v| {
             let img = ImageView::new();
-            img.set_cover(true);
             img.set_minimum_size(w, h);
             img.set_hexpand(true);
             img.set_vexpand(true);
@@ -1239,7 +1273,7 @@ impl RoomCard {
             "copy" => {
                 if let Some(t) = app().tree() {
                     if let Some(n) = t.nodes.iter().find(|n| n.id == id) {
-                        app().app.set_clipboard_text(&n.name());
+                        app().app.set_clipboard_text(&n.name()).or_toast();
                         app().toast(&tr("Nom copié"), Tone::Neutral);
                     }
                 }
@@ -1439,6 +1473,8 @@ fn spans_of(text: &str) -> Vec<TextSpan> {
 /// Largeur approchée d'un nombre (chiffres tabulaires de Segoe UI, SF,
 /// Cantarell : environ 0,55 em ; virgule, point et signe plus étroits).
 fn digits_width(t: &str, size: f64) -> f64 {
+    // Sous Linux, les chiffres d'Inter et d'Adwaita Sans sont plus larges
+    let wide = if cfg!(target_os = "linux") { 1.26 } else { 1.0 };
     t.chars()
         .map(|c| match c {
             '0'..='9' => 0.5,
@@ -1447,6 +1483,7 @@ fn digits_width(t: &str, size: f64) -> f64 {
             _ => 0.5,
         })
         .sum::<f64>()
+        * wide
         * size
 }
 

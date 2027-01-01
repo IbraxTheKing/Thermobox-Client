@@ -12,7 +12,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::models::User;
 
-fn dir() -> PathBuf {
+static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Dossier donné par le système (Android : celui de l'application, inconnu
+/// de l'environnement).
+#[allow(dead_code)]
+pub fn set_dir(d: PathBuf) {
+    let _ = DIR.set(d);
+}
+
+pub fn dir() -> PathBuf {
+    if let Some(d) = DIR.get() {
+        return d.clone();
+    }
     let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
     base.join(if cfg!(target_os = "linux") { "thermobox" } else { "ThermoBox" })
 }
@@ -101,6 +113,12 @@ pub struct Preferences {
     pub sidebar_collapsed: bool,
     /// "delta" | "temperature" (couleurs des pièces, « Maison »).
     pub home_colors: String,
+    /// Mode daltonien : "none" | "red-green" | "blue-yellow".
+    pub color_vision: String,
+    /// Tri de l'aperçu (téléphone) : "place" | "name" | "delta" | "temperature".
+    pub sort: String,
+    /// Couleurs du téléphone (Android 12 et plus récent).
+    pub system_colors: bool,
     /// "default" | "system" | id de palette.
     pub accent: String,
     /// Écart qui colore une salle à moitié (Panneau).
@@ -124,6 +142,9 @@ pub struct Preferences {
     /// Thème personnalisé : fichier `.nuis` appliqué par-dessus le style du
     /// client (rechargé dès qu'il change).
     pub user_style: Option<String>,
+    /// Support des plugins sur cet appareil ; None : jamais choisi (désactivé,
+    /// sauf si des plugins étaient déjà là).
+    pub plugins: Option<bool>,
     /// Canal des mises à jour du client : "stable" | "beta" | "alpha" |
     /// "nightly" ; None : celui de la version installée (src/update.rs).
     pub update_channel: Option<String>,
@@ -140,6 +161,9 @@ impl Default for Preferences {
             keyboard: true,
             sidebar_collapsed: false,
             home_colors: "delta".into(),
+            color_vision: "none".into(),
+            sort: "place".into(),
+            system_colors: true,
             accent: "default".into(),
             tolerance: 1.0,
             card_size: 1.0,
@@ -152,6 +176,7 @@ impl Default for Preferences {
             blur: true,
             guided: Vec::new(),
             user_style: None,
+            plugins: None,
             update_channel: None,
             update_check: true,
         }

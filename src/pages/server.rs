@@ -13,6 +13,7 @@ use crate::api::models::{
     ServerMetrics, Settings, TemperatureLimits, UpdatesState,
 };
 use crate::api;
+use crate::app::OrToast;
 use crate::app::{app, call, request, Any, Page};
 use crate::chart;
 use crate::format;
@@ -21,7 +22,7 @@ use crate::model::Index;
 use crate::theme;
 use crate::ui;
 
-const TABS: [&str; 4] = ["settings", "updates", "log", "resources"];
+const TABS: [&str; 5] = ["settings", "updates", "log", "resources", "plugins"];
 const AUDIT_PAGE: usize = 30;
 const METRICS_KEPT: usize = 100;
 
@@ -88,8 +89,8 @@ pub fn build() {
         p.render();
     });
     me.metrics_timer.timeout().connect(|_| {
-        // Fenêtre réduite : pas de mesures toutes les 3 s pour rien.
-        if app().win.is_shown() {
+        // Fenêtre en arrière-plan : une mesure toutes les 30 s suffit.
+        if app().due(10) {
             page().poll_metrics();
         }
     });
@@ -132,6 +133,7 @@ impl Server {
             0 => self.render_settings(),
             1 => self.render_updates(),
             2 => self.render_log(),
+            4 => super::server_plugins::render(&self.body),
             _ => self.render_resources(),
         }
         Animation::new(&self.body).duration(durations::FAST).opacity(0.0, 1.0).translate((0.0, 8.0), (0.0, 0.0)).start();
@@ -195,7 +197,7 @@ impl Server {
         let lrow = HBoxLayout::with_spacing(10);
         let logo = ImageView::new();
         logo.set_minimum_size(48, 48);
-        logo.set_max_width(48);
+        logo.set_maximum_width(48);
         let lv = logo.clone();
         ui::server_logo(&base, 48, move |img| lv.set_rgba(img.0, img.1, img.2.clone()));
         lrow.add_widget(&logo);
@@ -214,6 +216,15 @@ impl Server {
         lrow.add_widget(&auto);
         v.add_widget(&lrow);
         self.body.add_widget(&card);
+
+        // HTTPS
+        if crate::https::available() {
+            let (card, v) = ui::panel("HTTPS");
+            let host = VBoxLayout::with_spacing(8);
+            v.add_widget(&host);
+            crate::https::render(&host);
+            self.body.add_widget(&card);
+        }
 
         // Températures acceptées
         let (card, v) = ui::panel(&tr("Températures acceptées"));
@@ -455,7 +466,7 @@ impl Server {
                             let who = Label::styled(&e.username, TextStyle::Strong);
                             who.set_fixed_width(110);
                             row.add_widget(&who);
-                            let text = describe(e);
+                            let text = crate::audit::describe(e);
                             let l = ui::wrap(&text);
                             l.set_hexpand(true);
                             if let Some(d) = &e.details {
@@ -639,7 +650,7 @@ fn change_logo() {
             _ => "image/jpeg",
         };
         call(move |a| a.send_bytes::<ServerInfo>("PUT", "/server/logo", &[], &bytes, ct), logo_changed);
-    });
+    }).or_toast();
 }
 
 // ── Mises à jour ────────────────────────────────────────────────────────
@@ -937,8 +948,10 @@ fn render_alerts(host: &VBoxLayout, o: &AlertOverview) {
     if o.channels.is_empty() {
         v.add_widget(&ui::empty_state(StandardIcon::Bell, &tr("Aucun canal"), &tr("Un e-mail (serveur SMTP) ou un webhook (Discord, Slack, Teams, n8n…) : où envoyer les alertes.")));
     }
+    let new = ui::arrivals("channels", o.channels.iter().map(|c| c.id.to_string()));
     for c in &o.channels {
         let row = HBoxLayout::with_spacing(8);
+        let me = ui::any(&row);
         let sw = Switch::new(c.enabled);
         let id = c.id;
         sw.toggled().connect(move |on| {
@@ -979,11 +992,14 @@ fn render_alerts(host: &VBoxLayout, o: &AlertOverview) {
         let name = c.name.clone();
         del.clicked().connect(move |_| {
             ui::confirm(&tr1("Supprimer « {0} » ?", &name), &tr("Les règles n'enverront plus rien par ce canal."), &tr("Supprimer"), true, move || {
-                call(move |a| a.delete::<serde_json::Value>(&format!("/alerts/channels/{id}")), |_| reload_alerts());
+                call(move |a| a.delete::<serde_json::Value>(&format!("/alerts/channels/{id}")), move |_| ui::leave(me, reload_alerts));
             });
         });
         row.add_widget(&del);
         v.add_widget(&row);
+        if new.contains(&id.to_string()) {
+            ui::enter(&row);
+        }
     }
     host.add_widget(&card);
 
@@ -1006,8 +1022,10 @@ fn render_alerts(host: &VBoxLayout, o: &AlertOverview) {
             &tr("Quand alerter (écart à la consigne, durée), où (toute l'installation ou certains bâtiments, étages, salles) et quels canaux prévenir."),
         ));
     }
+    let new = ui::arrivals("rules", o.rules.iter().map(|r| r.id.to_string()));
     for r in &o.rules {
         let row = HBoxLayout::with_spacing(8);
+        let me = ui::any(&row);
         let sw = Switch::new(r.enabled);
         let id = r.id;
         sw.toggled().connect(move |on| {
@@ -1037,11 +1055,14 @@ fn render_alerts(host: &VBoxLayout, o: &AlertOverview) {
         let name = r.name.clone();
         del.clicked().connect(move |_| {
             ui::confirm(&tr1("Supprimer « {0} » ?", &name), &tr("Ses alertes en cours se terminent."), &tr("Supprimer"), true, move || {
-                call(move |a| a.delete::<serde_json::Value>(&format!("/alerts/rules/{id}")), |_| reload_alerts());
+                call(move |a| a.delete::<serde_json::Value>(&format!("/alerts/rules/{id}")), move |_| ui::leave(me, reload_alerts));
             });
         });
         row.add_widget(&del);
         v.add_widget(&row);
+        if new.contains(&id.to_string()) {
+            ui::enter(&row);
+        }
     }
     host.add_widget(&card);
 }
@@ -1277,39 +1298,6 @@ fn rule_dialog(edit: Option<AlertRule>, channels: Vec<AlertChannel>) {
 }
 
 // ── Journal : une ligne lisible par entrée ──────────────────────────────
-
-fn describe(e: &crate::api::models::AuditEntry) -> String {
-    let name = e.target_name.clone().or(e.target_id.map(|i| format!("#{i}"))).unwrap_or_default();
-    let (domain, act) = e.action.split_once('.').unwrap_or((e.action.as_str(), ""));
-    let changes = e.details.as_ref().and_then(|d| d.get("changes")).cloned().unwrap_or(serde_json::Value::Null);
-    let t = |v: Option<&serde_json::Value>| v.and_then(|x| x.as_f64()).map(|x| format::with_symbol(Some(x))).unwrap_or_else(|| "—".into());
-    let verb = match act {
-        "create" => tr("a créé"),
-        "delete" => tr("a supprimé"),
-        "move" => tr("a déplacé"),
-        "enable" => tr("a activé"),
-        "disable" => tr("a désactivé"),
-        _ => tr("a modifié"),
-    };
-    match domain {
-        "setpoint" => tr2("a réglé la consigne de {0} sur {1}", &name, t(changes.get("value").or(changes.get("setpoint")))),
-        "element" => format!("{verb} {name}"),
-        "measurement" | "roomtemp" => format!("{verb} {} {name}", tr("une mesure de")),
-        "user" => format!("{verb} {} {name}", tr("le compte")),
-        "users" => tr("a importé des comptes"),
-        "group" => format!("{verb} {} {name}", tr("le groupe")),
-        "channel" => format!("{verb} {} {name}", tr("le canal")),
-        "rule" => format!("{verb} {} {name}", tr("la règle")),
-        "logo" => tr("a changé le logo du serveur"),
-        "limits" => tr("a changé les températures acceptées"),
-        "name" => tr("a changé le nom du serveur"),
-        "style" => tr("a changé le style"),
-        "update" => tr1("a lancé l'installation de {0}", &name),
-        "account" => tr("a changé un mot de passe"),
-        "audit" => tr("a changé la conservation du journal"),
-        _ => format!("{} {name}", e.action),
-    }
-}
 
 #[allow(dead_code)]
 fn _unused() {

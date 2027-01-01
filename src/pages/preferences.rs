@@ -9,6 +9,7 @@ use nativeui::prelude::*;
 
 use chrono::Datelike;
 
+use crate::app::OrToast;
 use crate::app::{app, Page};
 use crate::colors::{palette_color, DEFAULT_ACCENT, PALETTES};
 use crate::i18n::{tr, tr1, tr2};
@@ -331,7 +332,7 @@ impl Preferences {
                     Err(e) => app().toast(&e, Tone::Error),
                 }
                 page().render();
-            });
+            }).or_toast();
         });
         buttons.add_widget(&choose);
         if current.is_some() {
@@ -546,6 +547,28 @@ impl Preferences {
                 &tr("Revoir le guide de démarrage"),
                 &tr("Les pages de ThermoBox et ce que ton rôle permet d'y faire"),
                 crate::guide::start,
+            ));
+        }
+        v.add_widget(&Separator::new());
+        let on = crate::plugins::enabled();
+        let sw = Switch::new(on);
+        sw.toggled().connect(|on| {
+            crate::plugins::set_support(*on);
+            Timer::single_shot(0, || page().render());
+        });
+        v.add_widget(&row(
+            StandardIcon::Extensions,
+            &tr("Support des plugins"),
+            &tr("Sur cet appareil. Désactivé, rien des plugins n'est chargé ; ceux déjà installés sont gardés."),
+            None,
+            Some(&sw),
+        ));
+        if on && app().session().is_some() {
+            v.add_widget(&link_row(
+                StandardIcon::Extensions,
+                &tr("Plugins"),
+                &tr("Ceux de cet appareil et du serveur"),
+                || app().goto("plugins", None),
             ));
         }
         v.add_widget(&ui::dim(&tr1("Enregistré sur cet appareil uniquement. Interface : {0}.", platform())));
