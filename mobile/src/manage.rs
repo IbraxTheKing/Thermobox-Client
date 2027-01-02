@@ -447,6 +447,12 @@ impl Manage {
         if self.view == View::Users {
             let me = self.clone();
             l.push(act(StandardIcon::Import, &tr("Importer des utilisateurs"), move || people::import(&me)));
+            if crate::invitations::available() {
+                let n = self.nav.clone();
+                l.push(act(StandardIcon::Mail, &tr("Inviter"), move || {
+                    let _ = n.push("invitations");
+                }));
+            }
         }
         if self.view != View::Groups {
             let me = self.clone();

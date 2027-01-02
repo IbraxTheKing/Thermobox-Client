@@ -14,15 +14,15 @@ Même découpage et mêmes fonctionnalités que les clients Tauri
 (`Thermobox-Ng-Client`, `src/app/pages/`), sur l'API v2 du serveur
 (ThermoBox 26.12) :
 
-* **Connexion** : comptes et serveurs mémorisés, création de compte, mot de
-  passe provisoire à changer, certificats auto-signés à approuver ;
+* **Connexion** : comptes et serveurs mémorisés, création de compte (avec
+  un code d'invitation si le serveur en demande un), mot de passe provisoire à changer, certificats auto-signés à approuver ;
 * **Maison** (aperçu) : tuiles par salle, favoris, saisons, bandeaux (mise
   à jour du serveur, boîtiers non rattachés), style panneau de configuration ;
 * **Salle** : cadran de consigne, courbe, photo, boîtiers ;
 * **Historique** : courbes de plusieurs salles, statistiques, export CSV ;
 * **Pièces** : arborescence (glisser-déposer pour ranger), détail ;
 * **Gérer** : salles en tableau, consignes en lot, utilisateurs, groupes,
-  accès, import Excel/CSV ;
+  accès, invitations, import Excel/CSV ;
 * **Serveur** (administrateurs) : réglages, alertes, mises à jour, journal, plugins,
   ressources ;
 * **Préférences**, **Mon profil**, **À propos**, guide de démarrage,
@@ -137,6 +137,7 @@ dessine avec ses propres contrôles. Ce qu'il faut calculer davantage se fait da
 | `src/chart.rs`     | courbes (dessin vectoriel du `Canvas` NativeUI)              |
 | `src/theme.rs`     | thème, accent, saisons                                       |
 | `src/guide.rs`     | guide de démarrage selon le rôle                             |
+| `src/invitations.rs` | qui peut s'inscrire, et les invitations (ThermoBox 27.1.1)  |
 | `src/notify.rs`    | notifications de consigne                                    |
 | `src/i18n.rs`      | textes en français, traduits depuis `assets/en.json`         |
 | `src/store.rs`     | comptes, préférences, certificats (dossier de configuration) |

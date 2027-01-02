@@ -892,6 +892,11 @@ pub fn tr_count(fr_one: &str, fr_many: &str, n: usize) -> String {
     }
 }
 
+/// Titre d'un champ, dans les formulaires communs à l'ordinateur et au téléphone.
+pub fn field_title(t: &str) -> Label {
+    ui::text(t, "field-title")
+}
+
 /// Une demande au système (fichier, presse-papiers, notification) refusée ou
 /// absente de ce système se voit, au lieu de ne rien faire.
 pub trait OrToast {

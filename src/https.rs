@@ -35,11 +35,16 @@ fn show(host: &VBoxLayout, s: HttpsStatus) {
     let row = HBoxLayout::with_spacing(12);
     let t = VBoxLayout::with_spacing(2);
     t.set_hexpand(true);
-    t.add_widget(&Label::styled(&tr("HTTPS en plus de HTTP"), TextStyle::Strong));
-    t.add_widget(&ui::dim(&tr1("Chiffre les échanges, mots de passe compris, sur le port {0}. HTTP continue de répondre.", s.port)));
+    let only = s.http_enabled == Some(false);
+    t.add_widget(&Label::styled(&if only { tr("HTTPS seulement") } else { tr("HTTPS en plus de HTTP") }, TextStyle::Strong));
+    t.add_widget(&ui::dim(&if only {
+        tr("Tous les échanges sont chiffrés : ce serveur ne répond pas en HTTP.")
+    } else {
+        tr1("Chiffre les échanges, mots de passe compris, sur le port {0}. HTTP continue de répondre.", s.port)
+    }));
     row.add_widget(&t);
     let on = Switch::new(s.enabled);
-    on.set_accessible_name(&tr("HTTPS en plus de HTTP"));
+    on.set_accessible_name("HTTPS");
     on.set_valign(Align::Center);
     on.set_enabled(!s.locked);
     row.add_widget(&on);

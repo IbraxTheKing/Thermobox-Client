@@ -335,8 +335,13 @@ pub fn scrolled(w: &impl Widget) -> ScrollArea {
 
 /// Formulaire dans un dialogue qui défile ; `ok` rend vrai pour fermer.
 pub fn dialog(title: &str, content: &VBoxLayout, ok_label: &str, ok: impl Fn() -> bool + 'static) -> Dialog {
+    dialog_in(title, &scrolled(content), ok_label, ok)
+}
+
+/// La même chose, pour qui fait défiler son formulaire lui-même.
+pub fn dialog_in(title: &str, content: &ScrollArea, ok_label: &str, ok: impl Fn() -> bool + 'static) -> Dialog {
     let d = Dialog::new(&app().win, title);
-    d.set_content(&scrolled(content));
+    d.set_content(content);
     d.set_width(420);
     d.add_button("ok", ok_label, ButtonRole::Default);
     d.add_button("cancel", &tr("Annuler"), ButtonRole::Cancel);
