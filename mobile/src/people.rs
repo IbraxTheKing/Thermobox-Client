@@ -31,6 +31,13 @@ pub fn register(nav: &Navigator) {
     });
     let n = nav.clone();
     nav.register("group", move |id| Screen::new(tr("Groupe"), &group(&n, id.parse().ok())));
+    nav.register("invitations", |_| {
+        let (root, body) = page(&tr("Invitations"), "");
+        let host = VBoxLayout::with_spacing(12);
+        body.add_widget(&host);
+        crate::invitations::render(&host);
+        Screen::new(tr("Invitations"), &root)
+    });
     let n = nav.clone();
     nav.register("import", move |_| Screen::new(tr("Importer des utilisateurs"), &import_page(&n)));
 }

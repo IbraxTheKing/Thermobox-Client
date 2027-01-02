@@ -121,6 +121,11 @@ pub fn call<T: Send + 'static>(work: impl FnOnce(&Api) -> ApiResult<T> + Send + 
     })
 }
 
+/// Titre d'un champ, dans les formulaires communs à l'ordinateur et au téléphone.
+pub fn field_title(t: &str) -> Label {
+    ui::dim(t)
+}
+
 /// Une demande au système refusée se voit.
 pub trait OrToast {
     fn or_toast(self);

@@ -26,6 +26,8 @@ pub mod https;
 pub mod format;
 #[path = "../../src/i18n.rs"]
 pub mod i18n;
+#[path = "../../src/invitations.rs"]
+pub mod invitations;
 #[path = "../../src/model.rs"]
 pub mod model;
 #[path = "../../src/guide.rs"]

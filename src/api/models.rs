@@ -380,6 +380,26 @@ pub struct ServerInfo {
     /// Port où il répond aussi en HTTPS (27.1).
     #[serde(default)]
     pub https_port: Option<u16>,
+    /// Qui peut créer un compte (27.1.1) : public, invitation, admin ou disabled.
+    #[serde(default)]
+    pub registration: Option<String>,
+}
+
+/// Une invitation à créer un compte (`GET /invitations`), sans son code.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Invitation {
+    pub id: String,
+    pub note: Option<String>,
+    pub expires_at: String,
+}
+
+/// Celle qui vient d'être créée : la seule réponse qui donne le code.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewInvitation {
+    pub code: String,
+    pub expires_at: String,
 }
 
 /// HTTPS du serveur (`GET /server/https`, 27.1).
@@ -395,6 +415,8 @@ pub struct HttpsStatus {
     pub self_signed: Option<bool>,
     pub fingerprint: Option<String>,
     pub valid_until: Option<String>,
+    /// HTTP répond aussi ; absent avant la 27.1.1, où c'était toujours le cas.
+    pub http_enabled: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize, Default)]

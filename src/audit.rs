@@ -22,6 +22,7 @@ pub fn describe(e: &crate::api::models::AuditEntry) -> String {
         "measurement" | "roomtemp" => format!("{verb} {} {name}", tr("une mesure de")),
         "user" => format!("{verb} {} {name}", tr("le compte")),
         "users" => tr("a importé des comptes"),
+        "invitation" => if act == "create" { tr("a créé une invitation") } else { tr("a supprimé une invitation") },
         "group" => format!("{verb} {} {name}", tr("le groupe")),
         "channel" => format!("{verb} {} {name}", tr("le canal")),
         "rule" => format!("{verb} {} {name}", tr("la règle")),

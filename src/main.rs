@@ -16,6 +16,7 @@ mod format;
 mod guide;
 mod https;
 mod i18n;
+mod invitations;
 mod model;
 mod nearby;
 mod notify;

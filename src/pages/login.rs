@@ -7,11 +7,12 @@ use std::rc::Rc;
 
 use nativeui::prelude::*;
 
-use crate::api::models::{LoginResponse, PasswordPolicy, User, UserChanges};
+use crate::api::models::{LoginResponse, PasswordPolicy, User};
 use crate::api::{self, Api};
 use crate::app::{app, request, spawn, Any, Page};
 use crate::format;
 use crate::i18n::{tr, tr1, tr2};
+use crate::invitations::Signup;
 use crate::store::Account;
 use crate::ui;
 
@@ -515,6 +516,7 @@ pub struct Register {
     confirm: LineEdit,
     error: InfoBar,
     submit: PushButton,
+    signup: Rc<Signup>,
 }
 
 impl Register {
@@ -525,22 +527,27 @@ impl Register {
         let server = LineEdit::new();
         server.set_placeholder_text(&tr("thermobox.mon-organisation.fr"));
         v.add_widget(&ui::field(&tr("Serveur ThermoBox"), &server, ""));
+        // Selon ce que dit le serveur : un code d'invitation, ou pas de formulaire
+        let form = VBoxLayout::with_spacing(12);
+        let signup = Signup::new(&server, &form);
+        v.add_widget(&signup.root);
+        v.add_widget(&form);
         let username = LineEdit::new();
-        v.add_widget(&ui::field(&tr("Nom d'utilisateur"), &username, ""));
+        form.add_widget(&ui::field(&tr("Nom d'utilisateur"), &username, ""));
         let password = LineEdit::password();
-        v.add_widget(&ui::field(&tr("Mot de passe"), &password, &tr("Choisis un mot de passe (8 caractères au moins)")));
+        form.add_widget(&ui::field(&tr("Mot de passe"), &password, &tr("Choisis un mot de passe (8 caractères au moins)")));
         let confirm = LineEdit::password();
-        v.add_widget(&ui::field(&tr("Confirmation"), &confirm, ""));
+        form.add_widget(&ui::field(&tr("Confirmation"), &confirm, ""));
         let error = ui::message("", "", Tone::Error);
         error.set_visible(false);
-        v.add_widget(&error);
+        form.add_widget(&error);
         let submit = ui::button(StandardIcon::AddUser, &tr("Créer le compte"), ButtonStyle::Accent);
-        v.add_widget(&submit);
+        form.add_widget(&submit);
         let login = PushButton::new(&tr("Déjà inscrit ? Se connecter"));
         login.set_style(ButtonStyle::Link);
         v.add_widget(&login);
         col.add_widget(&card);
-        let me = Rc::new(Self { root, server, username, password, confirm, error, submit });
+        let me = Rc::new(Self { root, server, username, password, confirm, error, submit, signup });
         let m = me.clone();
         me.submit.clicked().connect(move |_| m.create());
         let m = me.clone();
@@ -565,6 +572,10 @@ impl Register {
         };
         let username = self.username.text().trim().to_string();
         let password = self.password.text();
+        if let Some(t) = self.signup.problem() {
+            self.fail(&t);
+            return;
+        }
         if username.is_empty() {
             self.fail(&tr("Nom d'utilisateur obligatoire"));
             return;
@@ -580,14 +591,9 @@ impl Register {
         self.error.set_visible(false);
         self.submit.set_enabled(false);
         let me = self.clone();
-        let (b, u) = (base.clone(), username.clone());
+        let (b, body) = (base.clone(), self.signup.body(&username, &password));
         spawn(
-            move || {
-                Api::new(&b, None).post::<_, serde_json::Value>(
-                    "/users",
-                    &UserChanges { username: Some(u), password: Some(password), ..Default::default() },
-                )
-            },
+            move || Api::new(&b, None).post::<_, serde_json::Value>("/users", &body),
             move |r| {
                 me.submit.set_enabled(true);
                 match r {
@@ -599,10 +605,10 @@ impl Register {
                         });
                         me.password.set_text("");
                         me.confirm.set_text("");
+                        me.signup.clear();
                         app().back();
                     }
-                    Err(e) if e.is(409) => me.fail(&tr("Ce nom d'utilisateur est déjà pris")),
-                    Err(e) => me.fail(&e.message),
+                    Err(e) => me.fail(&me.signup.refused(&e)),
                 }
             },
         );
@@ -612,6 +618,7 @@ impl Register {
 impl Page for Register {
     fn show(&self, _arg: Option<i64>) {
         with_login(|l| self.server.set_text(l.server.text()));
+        self.signup.check(0);
         self.error.set_visible(false);
         self.username.set_focus();
     }

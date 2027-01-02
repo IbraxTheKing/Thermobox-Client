@@ -235,6 +235,10 @@ impl Management {
                 }
                 Tab::Devices => {}
                 Tab::Users => {
+                    if crate::invitations::available() {
+                        let b = add(StandardIcon::Mail, &tr("Inviter"), ButtonStyle::Tonal, invitations_dialog);
+                        b.set_tool_tip(&tr("Donner un code à une personne qui créera elle-même son compte"));
+                    }
                     let b = add(StandardIcon::Import, &tr("Importer"), ButtonStyle::Tonal, import_dialog);
                     b.set_tool_tip(&tr("Importer des utilisateurs d'un fichier Excel ou CSV"));
                     add(StandardIcon::AddUser, &tr("Nouvel utilisateur"), ButtonStyle::Accent, || user_dialog(None));
@@ -1329,6 +1333,24 @@ fn handover(list: Vec<(String, String, Option<String>)>) {
             page().load_access();
         }
     });
+    d.show();
+}
+
+/// Invitations à créer un compte (serveur en mode « invitation »).
+fn invitations_dialog() {
+    let d = Dialog::new(&app().win, &tr("Invitations"));
+    d.set_width(480);
+    let host = VBoxLayout::with_spacing(12);
+    crate::invitations::render(&host);
+    let scroll = ScrollArea::new();
+    scroll.set_minimum_size(440, 380);
+    scroll.set_widget(&host);
+    d.set_content(&scroll);
+    d.add_button("done", &tr("Terminé"), ButtonRole::Cancel);
+    let dd = d.clone();
+    d.response().connect(move |_| dd.close());
+    let dd = d.clone();
+    d.rejected().connect(move |_| dd.close());
     d.show();
 }
 

@@ -1,12 +1,16 @@
 //! Connexion, comptes enregistrés, mot de passe à changer.
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
 use nativeui::prelude::*;
 use nativeui_mobile::{KeyboardInput, ReturnKey};
 
-use crate::api::models::{LoginResponse, User, UserChanges};
+use crate::api::models::{LoginResponse, User};
 use crate::api::{self, Api};
 use crate::app::{app, request, spawn};
 use crate::i18n::tr;
+use crate::invitations::Signup;
 use crate::store::Account;
 use crate::kit::{self, page as screen, Group};
 use crate::{labelled, ui};
@@ -209,22 +213,46 @@ pub fn new_password(forced: bool) -> ScrollArea {
     root
 }
 
-/// Créer un compte, si le serveur l'accepte : il commence comme lecteur.
+/// Créer un compte, si le serveur l'accepte (parfois avec un code
+/// d'invitation) : il commence comme lecteur.
 fn register(server: &LineEdit, user: &LineEdit, password: &LineEdit) {
     let v = VBoxLayout::with_spacing(12);
+    // En haut de la feuille : un toast passerait derrière elle
+    let error = ui::message("", "", Tone::Error);
+    error.set_visible(false);
+    v.add_widget(&error);
     let fields = [LineEdit::new(), LineEdit::new(), LineEdit::password(), LineEdit::password()];
     fields[0].set_text(server.text());
     fields[0].set_keyboard(KeyboardInput::Url, ReturnKey::Next);
-    for (f, l) in fields.iter().zip([tr("Serveur"), tr("Nom d'utilisateur"), tr("Mot de passe (8 caractères au moins)"), tr("Encore une fois")]) {
-        labelled(&v, &l, f);
+    labelled(&v, &tr("Serveur"), &fields[0]);
+    let form = VBoxLayout::with_spacing(12);
+    let signup = Signup::new(&fields[0], &form);
+    v.add_widget(&signup.root);
+    v.add_widget(&form);
+    for (f, l) in fields[1..].iter().zip([tr("Nom d'utilisateur"), tr("Mot de passe (8 caractères au moins)"), tr("Encore une fois")]) {
+        labelled(&form, &l, f);
     }
+    signup.check(0);
     let (server, user, password) = (server.clone(), user.clone(), password.clone());
-    kit::dialog(&tr("Créer un compte"), &v, &tr("Créer"), move || {
-        let warn = |t: String| {
-            app().toast(&t, Tone::Warning);
-            false
-        };
+    // Ouvert jusqu'à la réponse : un code refusé ne fait pas tout retaper
+    let open: Rc<RefCell<Option<Dialog>>> = Rc::default();
+    let (o, busy) = (open.clone(), Rc::new(Cell::new(false)));
+    let scroll = kit::scrolled(&v);
+    let top = scroll.clone();
+    let warn = Rc::new(move |t: String| {
+        error.set_text(&t);
+        error.set_visible(true);
+        top.scroll_to(0.0);
+        false
+    });
+    let d = kit::dialog_in(&tr("Créer un compte"), &scroll, &tr("Créer"), move || {
+        if busy.get() {
+            return false;
+        }
         let Some(base) = api::to_base(&fields[0].text()) else { return warn(tr("Indique l'adresse du serveur")) };
+        if let Some(t) = signup.problem() {
+            return warn(t);
+        }
         let (name, pass) = (fields[1].text().trim().to_string(), fields[2].text());
         if !(3..=50).contains(&name.chars().count()) || name.contains(' ') {
             return warn(tr("Nom d'utilisateur : entre 3 et 50 caractères, sans espace"));
@@ -235,21 +263,31 @@ fn register(server: &LineEdit, user: &LineEdit, password: &LineEdit) {
         if pass != fields[3].text() {
             return warn(tr("Les deux mots de passe sont différents"));
         }
-        let ch = UserChanges { username: Some(name.clone()), password: Some(pass), ..Default::default() };
-        let (b, server, user, password) = (base.clone(), server.clone(), user.clone(), password.clone());
+        busy.set(true);
+        let (b, body) = (base.clone(), signup.body(&name, &pass));
+        let (server, user, password) = (server.clone(), user.clone(), password.clone());
+        let (o, busy, signup, warn) = (o.clone(), busy.clone(), signup.clone(), warn.clone());
         spawn(
-            move || Api::new(&b, None).post::<_, serde_json::Value>("/users", &ch),
-            move |r| match r {
-                Ok(_) => {
-                    server.set_text(api::readable(&base));
-                    user.set_text(&name);
-                    password.set_focus();
-                    app().toast(&tr("Compte créé : tu peux maintenant te connecter."), Tone::Success);
+            move || Api::new(&b, None).post::<_, serde_json::Value>("/users", &body),
+            move |r| {
+                busy.set(false);
+                match r {
+                    Ok(_) => {
+                        if let Some(d) = o.borrow_mut().take() {
+                            d.close();
+                        }
+                        server.set_text(api::readable(&base));
+                        user.set_text(&name);
+                        password.set_focus();
+                        app().toast(&tr("Compte créé : tu peux maintenant te connecter."), Tone::Success);
+                    }
+                    Err(e) => {
+                        warn(signup.refused(&e));
+                    }
                 }
-                Err(e) if e.is(409) => app().toast(&tr("Ce nom d'utilisateur est déjà pris"), Tone::Error),
-                Err(e) => app().error(&e),
             },
         );
-        true
+        false
     });
+    *open.borrow_mut() = Some(d);
 }
