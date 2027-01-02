@@ -119,7 +119,7 @@ def step(name, *check, exact=True):
 print(sh('getprop ro.build.version.release'), sh('wm size'))
 # The emulator's own apps may hang: their dialogs would cover the screen
 sh('settings put global hide_error_dialogs 1; settings put global window_animation_scale 1; logcat -c')
-start = sh(f'am start -W -n {APP}/org.nativeui.NativeUiActivity')
+start = sh(f'am start -W -n {APP}/ax.ibr.nativeui.NativeUiActivity')
 t = re.search(r'TotalTime: (\d+)', start)
 print(start)
 step('01-connexion', 'Sign in', 'Se connecter')
@@ -206,7 +206,7 @@ step('17-grand-texte')
 sh('settings put system font_scale 1.0')
 sh('input keyevent 3')  # Home, then back to the app
 time.sleep(3)
-sh(f'am start -n {APP}/org.nativeui.NativeUiActivity')
+sh(f'am start -n {APP}/ax.ibr.nativeui.NativeUiActivity')
 step('18-reprise', 'Overview', 'Aperçu')
 time.sleep(10)
 memory(APP, 'NativeUI, after the visit')

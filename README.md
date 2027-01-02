@@ -37,7 +37,7 @@ cargo run --release
 # directement une page : --open room/12, --open management/1, --open server
 ```
 
-NativeUI est pris à sa version publiée (tag `1.0.0-rc.1`) dans son dépôt
+NativeUI est pris à sa version publiée (tag `1.0.0-rc.5`) dans son dépôt
 (voir `Cargo.toml`). Sous Windows, l'application a besoin du Windows App
 Runtime 2.7 : s'il manque, Windows propose de l'installer au premier
 lancement.
